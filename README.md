@@ -16,7 +16,7 @@
   <em>Automate Naukri profile updates, smart job freshness filtering, and resume uploads.</em>
 </p>
 
-![Tests](https://github.com/Vinodkumar-yerraballi/naukri-resume-automation/actions/workflows/daily-tests.yml/badge.svg)
+
 
 [![GitHub Actions](https://github.com/Vinodkumar-yerraballi/Naukri-Automatic-profie-updation/actions/workflows/daily-tests.yml/badge.svg)](https://github.com/Vinodkumar-yerraballi/Naukri-Automatic-profie-updation/actions/workflows/daily-tests.yml)
 
