@@ -7,7 +7,7 @@ dependencies = [
     "playwright",
     "pyyaml",
     "pypdf",
-    "openpyxl",
+    "openpexl",
 ]
 
 [project.scripts]
