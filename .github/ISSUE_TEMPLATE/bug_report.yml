@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a reproducible problem
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: Describe the observed problem and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: Include commands and configuration sections without secrets.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Operating system and Python version
+  - type: textarea
+    attributes:
+      label: Relevant log output
+      description: Redact names, URLs containing private identifiers, cookies, API keys, and browser session data.

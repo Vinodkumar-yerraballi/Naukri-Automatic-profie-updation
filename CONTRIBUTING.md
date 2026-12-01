@@ -24,7 +24,7 @@ src/
 ├── pipelines/       # Daily scheduler, job pipeline
 └── utils/           # Shared helpers, logging
 scripts/           # CLI commands (export_jobs_excel, etc.)
-tests/             # pytest suite (12 tests, all passing)
+tests/             # pytest suite
 LICENSE
 README.md
 ```
@@ -62,7 +62,15 @@ To add support for a new job portal (e.g., LinkedIn, CoCubes):
 cd C:\Users\vinod\OneDrive\Desktop\Naukri-Automatic-profie-updation
 .\.venv\Scripts\python.exe -m pytest -q tests/
 ```
-All 12 tests must pass before a PR is merged. New tests should cover the new adapter's core paths (happy path + at least one error path).
+Run the suite locally before submitting a pull request:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests
+```
+
+New tests should cover the adapter or behavior's happy path and at least one
+failure path. Do not use live accounts, personal resumes, API keys, or real
+browser sessions in automated tests.
 
 ## Version & Release Process
 1. Bump the version in `config/config.yaml` (or add a `__version__.py` at repo root).

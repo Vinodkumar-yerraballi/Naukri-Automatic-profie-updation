@@ -1,7 +1,7 @@
-# Naukri Resume Automation
+# AI Job Search Assistant
 
 <p align="center">
-  <strong>Discover relevant jobs. Match your skills. Prepare better resumes. Stay in control.</strong>
+  <strong>Discover relevant jobs, match your skills, prepare better resumes, and manage your job search in one place.</strong>
 </p>
 
 <p align="center">
@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Vinodkumar-yerraballi/naukri-resume-automation">View repository</a>
+  <a href="https://github.com/Vinodkumar-yerraballi/Naukri-Automatic-profie-updation">View repository</a>
 </p>
 
 <p align="center">
@@ -27,6 +27,24 @@ The project also provides Playwright-based resume uploads and selected profile-f
 **Independent project:** Job-site interfaces, login sessions, and anti-bot checks can change. Live browsing is not guaranteed in hosted CI environments; authenticated job collection is best run locally with a browser profile that you sign into yourself.
 
 > This tool helps organize job-search work; it does not guarantee interviews or job offers. Review generated resume and profile content before using it.
+
+## Current capability status
+
+| Area | Status |
+| --- | --- |
+| Naukri, Instahyre, Foundit, Shine, and LinkedIn import | Implemented with platform-specific limitations |
+| Company careers-page discovery | Implemented for static/public pages; no general JavaScript fallback yet |
+| Job matching and SQLite storage | Implemented |
+| Excel job and company-careers reports | Implemented |
+| Resume drafts and profile-text proposals | Implemented; cloud AI privacy terms apply |
+| Interactive review-first application workflow | Implemented |
+| CLI setup wizard (`--setup`) | Planned |
+| Complete `--run-all` orchestration | Planned |
+| Streamlit dashboard | Planned |
+| Standardized skills-gap analysis | Planned |
+
+See [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md) for the current architecture,
+known gaps, risks, and implementation sequence.
 
 ## Beginner command guide and Excel job tracker
 
