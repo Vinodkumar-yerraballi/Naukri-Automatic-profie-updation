@@ -71,7 +71,7 @@ class ShineJobSearch:
             )
 
         freshness = FreshnessMatcher()
-        jobs = []
+        candidates = []
         seen_urls = set()
         for card in cards.all():
             title = self._first_text(card, self.TITLE_SELECTOR)
@@ -93,19 +93,18 @@ class ShineJobSearch:
                 continue
             seen_urls.add(job_url)
 
-            # Tiered freshness: 1 hour, 6 hours, then the configured window.
-            # A job posted 3 hours ago matches the 6-hour window rather than
-            # the 24-hour one, so the freshest listings are surfaced first.
+            age_hours = freshness.age_hours(posted)
+            if age_hours is not None and age_hours > posted_within_hours:
+                print(
+                    "Skipping older Shine listing: "
+                    f"{title} ({posted or 'age unavailable'})."
+                )
+                continue
+
             freshness_window = freshness.best_window(
                 posted,
                 [1, 6, posted_within_hours],
             )
-            if freshness_window is None:
-                print(
-                    "Skipping Shine listing with unknown or older posting "
-                    f"age: {title} ({posted or 'age unavailable'})."
-                )
-                continue
 
             card_text = " ".join(card.inner_text().split())
             experience_match = re.search(
@@ -114,15 +113,7 @@ class ShineJobSearch:
                 card_text,
                 re.IGNORECASE,
             )
-            description = self._get_job_description(job_url)
-            if not description:
-                print(
-                    "Skipping Shine listing because a full job description "
-                    f"could not be verified: {title} ({job_url})."
-                )
-                continue
-
-            jobs.append(
+            candidates.append(
                 {
                     "job_url": job_url,
                     "title": title,
@@ -134,11 +125,29 @@ class ShineJobSearch:
                         else ""
                     ),
                     "posted": posted,
-                    "description": description,
-                    "description_is_complete": True,
                     "freshness_window_hours": freshness_window,
                 }
             )
+
+        candidates.sort(
+            key=lambda job: freshness.ordering_key(job.get("posted", ""))
+        )
+        jobs = []
+        for candidate in candidates:
+            description = self._get_job_description(candidate["job_url"])
+            if not description:
+                print(
+                    "Skipping Shine listing because a full job description "
+                    "could not be verified: "
+                    f"{candidate['title']} ({candidate['job_url']})."
+                )
+                continue
+
+            jobs.append({
+                **candidate,
+                "description": description,
+                "description_is_complete": True,
+            })
             if max_results is not None and len(jobs) >= max_results:
                 break
         return jobs

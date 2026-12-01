@@ -1,0 +1,75 @@
+{
+  "created_at": "2026-12-01T19:59:31.053570+05:30",
+  "source_resume": "C:\\Users\\vinod\\Downloads\\Vinod_Kumar_Yerraballi_Resume_28-11-26.pdf",
+  "source_resume_sha256": "0629032b8c8f5e92194c2840f792faa43121c1172a328d97f9c18e470f0016fa",
+  "sections": [
+    "employment",
+    "skills",
+    "summary",
+    "total_experience"
+  ],
+  "data": {
+    "summary": "Business Analytics professional with M.Sc. in Applied Mathematics & Statistics, focusing on data-accuracy-first, ownership-driven approach to pricing, margin, and commercial analytics.",
+    "skills": [
+      "SQL (Joins, CTEs, Window Functions, Query Optimization, Stored Procedures)",
+      "Python (Pandas, NumPy, scikit-learn, XGBoost, PySpark, Spark SQL)",
+      "Power BI, DAX, Power Query, Tableau, MS Excel, Interactive Dashboards, Data Visualization (Seaborn)",
+      "Data Validation, Data Profiling, Data Quality Checks, Data Lineage, Metric Definitions, Schema Documentation, Data Modeling (Star Schema)",
+      "Feature Engineering, NLP, Text Classification, Entity Extraction, LLM APIs, Prompt Engineering, AI-Assisted SQL Generation",
+      "Automated Data Validation, KPI Dashboards, Predictive Models, Data Reconciliation, Data Governance"
+    ],
+    "total_experience": "2 years",
+    "employment": [
+      {
+        "title": "Associate \u2013 Data Analytics & Pipelines",
+        "company": "Rubick.AI",
+        "location": "Bengaluru, India",
+        "start_date": "Aug 2026",
+        "end_date": "Present",
+        "is_current": true,
+        "employment_type": "Full-time",
+        "department": "Data Analytics & Pipelines",
+        "industry": "Data Analytics",
+        "description": "Structured and validated 50,000+ records per cycle from 15+ web sources into client-specified JSON/CSV schemas, publishing to AWS S3 with zero manual handling.",
+        "skills": [
+          "Data Validation",
+          "Data Profiling",
+          "Data Quality Checks",
+          "Data Lineage",
+          "Schema Documentation",
+          "Data Modeling (Star Schema)"
+        ]
+      },
+      {
+        "title": "Machine Learning Intern",
+        "company": "The Spark Foundation",
+        "location": "Bengaluru, India",
+        "start_date": "Oct 2022",
+        "end_date": "Nov 2022",
+        "is_current": false,
+        "employment_type": "Internship",
+        "department": "Machine Learning",
+        "industry": "Data Analytics",
+        "description": "Built, validated and tuned 5+ classification, regression and clustering models, achieving an average accuracy of 90%.",
+        "skills": [
+          "Feature Engineering",
+          "NLP",
+          "Text Classification",
+          "Entity Extraction",
+          "Decision Threshold Tuning"
+        ]
+      }
+    ],
+    "projects": [],
+    "headline": null,
+    "certifications": [],
+    "education": []
+  },
+  "review_required": true,
+  "unmatched_existing_records": "preserve",
+  "applied": true,
+  "applied_at": "2026-12-01",
+  "applied_fields": [
+    "summary"
+  ]
+}

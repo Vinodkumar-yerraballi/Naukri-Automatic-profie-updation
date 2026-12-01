@@ -18,7 +18,7 @@ def export_json(workbook_path=WORKBOOK, output_path=OUTPUT, threshold=THRESHOLD)
     jobs = []
     for values in sheet.iter_rows(min_row=2, values_only=True):
         row = dict(zip(headers, values))
-        score = row.get("Match Score (%)")
+        score = row.get("Resume Match Score (%)")
         if score is None:
             continue
         jobs.append({
@@ -26,7 +26,7 @@ def export_json(workbook_path=WORKBOOK, output_path=OUTPUT, threshold=THRESHOLD)
             "title": row.get("Job Title"),
             "location": row.get("Location"),
             "experience": row.get("Experience"),
-            "match_score_percent": score,
+            "resume_match_score_percent": score,
             "resume_skill_coverage_percent": row.get("Resume Skill Coverage (%)"),
             "matched_skills": [s.strip() for s in (row.get("Matching Skills") or "").split(",") if s.strip()],
             "missing_skills": [s.strip() for s in (row.get("Missing Skills") or "").split(",") if s.strip()],
@@ -37,7 +37,10 @@ def export_json(workbook_path=WORKBOOK, output_path=OUTPUT, threshold=THRESHOLD)
     errors_sheet = workbook["Scrape Errors"]
     error_headers = [cell.value for cell in next(errors_sheet.iter_rows(max_row=1))]
     errors = [dict(zip(error_headers, values)) for values in errors_sheet.iter_rows(min_row=2, values_only=True)]
-    results = [job for job in jobs if job["match_score_percent"] > threshold]
+    results = [
+        job for job in jobs
+        if job["resume_match_score_percent"] > threshold
+    ]
     payload = {
         "threshold_percent_exclusive": threshold,
         "evaluated_job_count": len(jobs),

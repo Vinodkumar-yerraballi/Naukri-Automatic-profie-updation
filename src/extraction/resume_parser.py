@@ -13,6 +13,14 @@ def read_resume(path: str | Path) -> str:
 
     suffix = resume_path.suffix.lower()
     if suffix == ".pdf":
+        with resume_path.open("rb") as resume_file:
+            header = resume_file.read(1024)
+        if b"%PDF-" not in header:
+            raise ValueError(
+                f"The configured resume is not a PDF: {resume_path}. "
+                "Export the resume as a text-based PDF and replace this file; "
+                "renaming a text or DOCX file to .pdf does not convert it."
+            )
         reader = PdfReader(str(resume_path))
         if reader.is_encrypted:
             raise ValueError("Encrypted PDF resumes are not supported.")

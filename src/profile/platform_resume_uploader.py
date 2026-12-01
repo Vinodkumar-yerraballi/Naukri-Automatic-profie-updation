@@ -1,3 +1,4 @@
+import calendar
 import hashlib
 import json
 import logging
@@ -684,7 +685,7 @@ class CandidatePlatformBrowser:
         return changed
 
     def _save_shine_skills(self, skills: object) -> list[str]:
-        values = self._clean_shine_skills(skills)
+        values = self._clean_skill_values(skills)
         if not values:
             return []
 
@@ -980,7 +981,7 @@ class CandidatePlatformBrowser:
             )
         update_button.click(timeout=10000)
 
-        skill_values = self._clean_shine_skills(skills)
+        skill_values = self._clean_skill_values(skills)
         existing_skill_items = self.page.locator(
             "li[class*='selectedSkill']"
         )
@@ -1159,7 +1160,7 @@ class CandidatePlatformBrowser:
         return updated
 
     @staticmethod
-    def _clean_shine_skills(skills: object) -> list[str]:
+    def _clean_skill_values(skills: object) -> list[str]:
         if not isinstance(skills, list):
             raise ValueError("Proposed skills must be a list.")
         values = []
@@ -1167,12 +1168,46 @@ class CandidatePlatformBrowser:
         for skill in skills:
             if not isinstance(skill, str) or not skill.strip():
                 continue
-            normalized = CandidatePlatformBrowser._normalize_shine_skill(
-                skill
-            )
-            if normalized not in seen:
-                values.append(skill.strip())
-                seen.add(normalized)
+            for value in CandidatePlatformBrowser._split_skill_group(skill):
+                normalized = (
+                    CandidatePlatformBrowser._normalize_shine_skill(value)
+                )
+                if normalized and normalized not in seen:
+                    values.append(value)
+                    seen.add(normalized)
+        return values
+
+    @staticmethod
+    def _split_skill_group(skill: str) -> list[str]:
+        parts = []
+        current = []
+        depth = 0
+        for character in skill:
+            if character == "," and depth == 0:
+                parts.append("".join(current).strip())
+                current = []
+                continue
+            if character == "(":
+                depth += 1
+            elif character == ")" and depth:
+                depth -= 1
+            current.append(character)
+        parts.append("".join(current).strip())
+
+        values = []
+        for part in parts:
+            grouped = re.fullmatch(r"(.+?)\s*\(([^()]*)\)", part)
+            if not grouped:
+                values.append(part)
+                continue
+            values.append(grouped.group(1).strip())
+            details = grouped.group(2)
+            if "," in details:
+                values.extend(
+                    detail.strip()
+                    for detail in details.split(",")
+                    if detail.strip()
+                )
         return values
 
     @staticmethod
@@ -1211,15 +1246,7 @@ class CandidatePlatformBrowser:
         return f"{match.group(1)} Yrs"
 
     def _update_foundit_skills(self, skills: object) -> bool:
-        if not isinstance(skills, list):
-            raise ValueError("Proposed skills must be a list.")
-        values = list(
-            dict.fromkeys(
-                skill.strip()
-                for skill in skills
-                if isinstance(skill, str) and skill.strip()
-            )
-        )
+        values = self._clean_skill_values(skills)
         if not values:
             return False
 
@@ -1245,6 +1272,7 @@ class CandidatePlatformBrowser:
                 self._close_foundit_modal(modal)
                 return False
 
+            added = []
             for skill in missing:
                 field.click(timeout=10000)
                 search_fields = modal.locator(
@@ -1260,21 +1288,26 @@ class CandidatePlatformBrowser:
                 for option in options.all():
                     if (
                         option.is_visible()
-                        and option.inner_text().strip().casefold()
-                        == skill.casefold()
+                        and self._normalize_shine_skill(
+                            option.inner_text()
+                        )
+                        == self._normalize_shine_skill(skill)
                     ):
                         exact_match = option
                         break
                 if exact_match is None:
-                    raise RuntimeError(
-                        f"Foundit did not offer an exact skill match for "
-                        f"'{skill}' after opening its skill selector. Check "
-                        "the profile manually; no additional skills were "
-                        "saved."
+                    print(
+                        f"Foundit did not offer '{skill}' as an exact skill; "
+                        "it was skipped."
                     )
+                    continue
                 exact_match.click(timeout=10000)
                 self.page.wait_for_timeout(250)
+                added.append(skill)
 
+            if not added:
+                self._close_foundit_modal(modal)
+                return False
             self._save_foundit_modal(modal)
             return True
         except (PlaywrightError, RuntimeError, ValueError):
@@ -1589,19 +1622,42 @@ class CandidatePlatformBrowser:
                 "was saved."
             )
         field.click(timeout=10000)
-        self.page.wait_for_timeout(200)
+        self.page.wait_for_timeout(400)
+        requested_month = (
+            self._foundit_month_number(value)
+            if field_id in {"startMonth", "endMonth"}
+            else None
+        )
         for option in self.page.locator("li, [role='option']").all():
-            if (
-                option.is_visible()
-                and option.inner_text().strip().casefold()
-                == value.casefold()
-            ):
+            option_text = option.inner_text().strip()
+            exact_match = option_text.casefold() == value.casefold()
+            month_match = (
+                requested_month is not None
+                and self._foundit_month_number(option_text)
+                == requested_month
+            )
+            if option.is_visible() and (exact_match or month_match):
                 option.click(timeout=10000)
                 return
         raise RuntimeError(
-            f"Foundit did not offer the requested value for {field_id}; "
+            f"Foundit did not offer the requested value '{value}' for "
+            f"{field_id}; "
             "no experience was saved."
         )
+
+    @staticmethod
+    def _foundit_month_number(value: str) -> int | None:
+        normalized = value.strip().rstrip(".").casefold()
+        if normalized.isdigit():
+            month = int(normalized)
+            return month if 1 <= month <= 12 else None
+        for month in range(1, 13):
+            if normalized in {
+                calendar.month_name[month].casefold(),
+                calendar.month_abbr[month].casefold(),
+            }:
+                return month
+        return None
 
     def _open_foundit_modal(self, heading: str) -> Locator:
         edit_buttons = self.page.locator("#SECTION_EDIT_BUTTON")

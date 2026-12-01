@@ -61,6 +61,29 @@ COMMANDS YOU WILL USE
 
    .venv\Scripts\python.exe main.py --search-shine
 
+   To search Foundit separately:
+
+   .venv\Scripts\python.exe main.py --search-foundit
+
+   To add a LinkedIn job to the scored job queue and Excel tracker, run:
+
+   .venv\Scripts\python.exe main.py --import-linkedin-job
+
+   Copy the job URL and full description from LinkedIn into the prompts.
+   The command creates hiring-manager and referral message drafts for you to
+   review in data\processed\linkedin_outreach. It does not send messages,
+   submit applications, or edit your LinkedIn profile.
+
+   Database-backed search commands refresh the combined tracker after a
+   successful run. You can also refresh it manually:
+
+   .venv\Scripts\python.exe main.py --export-jobs-excel
+
+   The workbook includes platform, date found, application date, a full job
+   description sheet, and editable columns for your own status, manager,
+   referral, follow-up date, and notes. These manual tracking values are
+   preserved when you refresh the workbook.
+
    To search public company careers pages:
 
    1. Add each company name and public careers-page URL to
@@ -86,8 +109,9 @@ COMMANDS YOU WILL USE
    draft threshold is a 75% job-to-resume match, configurable in
    config\job_preferences.yaml. No applications are submitted.
 
-   Job-search adapters currently exist for Naukri, Instahyre, and Shine.
-   Foundit, Indeed, Hirist, and Wellfound do not yet search listings.
+   Job-search adapters currently exist for Naukri, Instahyre, Foundit, and
+   Shine. LinkedIn jobs can be imported from a copied listing. Indeed, Hirist,
+   and Wellfound do not yet have verified job-search adapters.
 
    To update an individual platform without starting the Naukri job search:
 
@@ -101,6 +125,11 @@ COMMANDS YOU WILL USE
    To update every enabled platform at once:
 
    .venv\Scripts\python.exe main.py --update-all-profiles
+
+   Each command opens a PDF picker. Select an actual text-based PDF; the
+   selected file is used for parsing and uploading for that run, without
+   changing the configured resume path. `--update-all-profiles` asks once and
+   uses that same resume on every enabled platform.
 
    Indeed, Hirist, and Wellfound currently upload resumes only. Naukri and
    Foundit update supported headline/skills/projects or skills/work-history/
@@ -166,14 +195,16 @@ at a time or all enabled platforms:
    .venv\Scripts\python.exe main.py --generate-profile-text shine
    .venv\Scripts\python.exe main.py --generate-profile-text hirist
    .venv\Scripts\python.exe main.py --generate-profile-text wellfound
+   .venv\Scripts\python.exe main.py --generate-profile-text linkedin
    .venv\Scripts\python.exe main.py --generate-profile-text all
 
 Review the dated JSON under data\processed\profile_text and copy approved
 text to your profile yourself. The generator saves used headlines in
 data\profile_text_history.json, avoids generating a second proposal on the
 same date, and rejects repeated headlines. It does not publish profile
-changes. See HOW_TO_RUN_PROFILE_TEXT.txt for Windows daily-task setup and
-platform limitations.
+changes. LinkedIn profile-field edits remain manual. See
+HOW_TO_RUN_PROFILE_TEXT.txt for Windows daily-task setup and platform
+limitations.
 
 To change the roles and skills used by this project's job matching, edit:
 

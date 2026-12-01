@@ -15,10 +15,10 @@ Edit these fields in config\job_preferences.yaml:
    profile_text_updates.platforms.<platform>.headline_prompt
    profile_text_updates.platforms.<platform>.about_prompt
 
-Replace <platform> with naukri, foundit, indeed, instahyre, shine, hirist, or
-wellfound. These instructions are sent to the configured AI provider together
-with the resume. The generator requires resume-supported claims and asks for
-JSON containing a headline and an About section.
+Replace <platform> with naukri, foundit, indeed, instahyre, shine, hirist,
+wellfound, or linkedin. These instructions are sent to the configured AI
+provider together with the resume. The generator requires resume-supported
+claims and asks for JSON containing a headline and an About section.
 
 The Naukri prompts now use the attached Naukri Profile Optimization Master
 Prompt's relevant guidance: analyze the resume, determine up to five fitting
@@ -38,6 +38,7 @@ GENERATE A PROPOSAL FOR ONE PLATFORM
    .venv\Scripts\python.exe main.py --generate-profile-text shine
    .venv\Scripts\python.exe main.py --generate-profile-text hirist
    .venv\Scripts\python.exe main.py --generate-profile-text wellfound
+   .venv\Scripts\python.exe main.py --generate-profile-text linkedin
 
 Generate for all enabled platforms:
 
@@ -61,9 +62,9 @@ the Naukri resume headline. It does not update the About/summary text. After
 success, the proposal JSON is marked applied with its applied date and fields.
 If you decline, the profile is left unchanged.
 
-Automatic application is not implemented for Foundit, Indeed, Instahyre,
-Shine, Hirist, or Wellfound. Their generated JSON remains a manual proposal;
-the apply command reports that limitation without opening a browser.
+Automatic application is not implemented for LinkedIn, Foundit, Indeed,
+Instahyre, Shine, Hirist, or Wellfound. Their generated JSON remains a manual
+proposal; the apply command reports that limitation without opening a browser.
 
 DAILY ROTATION
 --------------
@@ -128,17 +129,17 @@ blank proposal.
 PLATFORM LIMITATIONS
 --------------------
 
-Job searches currently run on Naukri, Instahyre, and Shine. The Shine search
-skips listings without a verifiable posting age or full job description.
-Foundit, Indeed, Hirist, and Wellfound do not yet have verified job-search
-adapters.
+Job searches run on Naukri, Instahyre, Foundit, and Shine. LinkedIn jobs can
+be added by copying their listing URL and full description with
+`main.py --import-linkedin-job`; the command does not automate LinkedIn pages.
+Indeed, Hirist, and Wellfound do not yet have verified job-search adapters.
 
 The generated headline and About text is proposal-only except for the
-confirmed Naukri headline command above. Naukri About/summary and all generated
-Foundit, Indeed, Instahyre, Shine, Hirist, and Wellfound text must be copied
-manually. Existing Foundit and Shine profile workflows update other
-resume-derived fields, not these generated proposals. Confirm each site's
-field limits and verify saved profile text yourself.
+confirmed Naukri headline command above. LinkedIn, Naukri About/summary, and
+all generated Foundit, Indeed, Instahyre, Shine, Hirist, and Wellfound text
+must be copied manually. Existing Foundit and Shine profile workflows update
+other resume-derived fields, not these generated proposals. Confirm each
+site's field limits and verify saved profile text yourself.
 
 The generator cannot guarantee interviews or shortlisting. Keep profile
 claims accurate and supported by your resume.

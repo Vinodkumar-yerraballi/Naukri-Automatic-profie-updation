@@ -91,7 +91,7 @@ def test_extracts_instahyre_listing_fields_and_absolute_url():
             ".employer-chips-location": "Bangalore",
             ".job-skills": "SQL, Python",
         },
-        "Data Analyst Example Analytics Bangalore SQL Python",
+        "Data Analyst Example Analytics Bangalore SQL Python, posted 5 minutes ago",
         "/job-123-data-analyst-at-example-analytics-bangalore/",
     )
 
@@ -106,8 +106,9 @@ def test_extracts_instahyre_listing_fields_and_absolute_url():
         "title": "Data Analyst",
         "location": "Bangalore",
         "experience": "",
+        "posted": "5 minutes ago",
         "description": (
-            "Data Analyst Example Analytics Bangalore SQL Python SQL, Python"
+            "Data Analyst Example Analytics Bangalore SQL Python, posted 5 minutes ago SQL, Python"
         ),
     }
 

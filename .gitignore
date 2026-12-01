@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 data/resume.*
 data/processed/resumes/
+data/processed/linkedin_outreach/
 data/naukri_browser_profile/
 data/foundit_browser_profile/
 data/indeed_browser_profile/

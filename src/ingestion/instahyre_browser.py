@@ -1,6 +1,9 @@
+import re
 from urllib.parse import urljoin, urlparse
 
 from playwright.sync_api import sync_playwright
+
+from src.matching.freshness_matcher import FreshnessMatcher
 
 
 class InstahyreBrowser:
@@ -12,6 +15,12 @@ class InstahyreBrowser:
         ".selectize-dropdown [data-selectable], "
         ".selectize-dropdown-content [data-selectable], "
         "[role='option']"
+    )
+    POSTED_AGE_PATTERN = re.compile(
+        r"\b(?:just now|just posted|posted now|"
+        r"\d+(?:\.\d+)?\+?\s*(?:seconds?|secs?|minutes?|mins?|"
+        r"hours?|hrs?|days?|weeks?|months?)\s+ago)\b",
+        re.IGNORECASE,
     )
     LOCATION_ALIASES = {"remote": "Work From Home"}
 
@@ -86,6 +95,11 @@ class InstahyreBrowser:
             if job and job["job_url"] not in seen_urls:
                 jobs.append(job)
                 seen_urls.add(job["job_url"])
+        jobs.sort(
+            key=lambda job: FreshnessMatcher.ordering_key(
+                job.get("posted", "")
+            )
+        )
         return jobs
 
     def _select_filter(
@@ -185,6 +199,7 @@ class InstahyreBrowser:
 
         location = self._first_text(card, ".employer-chips-location")
         card_text = " ".join(card.inner_text().split())
+        posted_match = self.POSTED_AGE_PATTERN.search(card_text)
 
         skills = self._first_text(card, ".job-skills")
         description = " ".join(
@@ -196,6 +211,7 @@ class InstahyreBrowser:
             "company": company,
             "location": location,
             "experience": "",
+            "posted": posted_match.group(0) if posted_match else "",
             "description": description,
         }
 

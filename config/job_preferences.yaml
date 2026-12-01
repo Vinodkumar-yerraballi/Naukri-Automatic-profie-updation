@@ -272,3 +272,8 @@ profile_text_updates:
       enabled: true
       headline_prompt: "Write a concise Wellfound profile headline that accurately represents the candidate's target data and analytics work."
       about_prompt: "Write a concise Wellfound About section using only the candidate's resume-supported skills, education, and experience."
+
+    linkedin:
+      enabled: true
+      headline_prompt: "Write a concise LinkedIn headline for relevant data and analytics roles. Use only role, skills, and experience explicitly supported by the resume; avoid keyword stuffing."
+      about_prompt: "Write a professional LinkedIn About section using only resume-supported skills, education, projects, and experience. Keep it natural, specific, and ready for the candidate to review and edit."

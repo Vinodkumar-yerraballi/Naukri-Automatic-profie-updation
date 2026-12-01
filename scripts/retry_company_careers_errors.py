@@ -14,6 +14,7 @@ from src.config.config_manager import ConfigManager
 from src.extraction.jd_extractor import JDExtractor
 from src.ingestion.company_careers import CompanyCareersScraper
 from src.matching.job_evaluator import JobEvaluator
+from src.matching.location_matcher import LocationMatcher
 from src.profile.profile_updater import ProfileManager
 from scripts.company_careers_report import export_company_careers_report
 
@@ -27,6 +28,112 @@ def _rows(sheet):
     return [dict(zip(values[0], row)) for row in values[1:]]
 
 
+def _job_from_report_row(row):
+    description = str(row.get("Job Description") or "")
+    parsed = JDExtractor(description).extract_all()
+    matching_skills = [
+        item.strip()
+        for item in (row.get("Matching Skills") or "").split(",")
+        if item.strip()
+    ]
+    missing_skills = [
+        item.strip()
+        for item in (row.get("Missing Skills") or "").split(",")
+        if item.strip()
+    ]
+    experience = row.get("Experience")
+    if str(experience or "").strip().casefold() in {
+        "",
+        "none",
+        "not specified",
+        "unknown",
+        "n/a",
+    }:
+        experience = parsed.get("experience")
+    return {
+        "company": row.get("Company"),
+        "title": row.get("Job Title") or parsed.get("title"),
+        "location": row.get("Location") or parsed.get("location"),
+        "experience": experience,
+        "skills": list(dict.fromkeys(
+            parsed.get("skills", []) + matching_skills + missing_skills
+        )),
+        "match_score": row.get("Resume Match Score (%)"),
+        "matching_skills": matching_skills,
+        "missing_skills": missing_skills,
+        "employment_type": row.get("Employment Type"),
+        "posted": row.get("Date Posted"),
+        "scraped_at": row.get("Date Found"),
+        "description": description,
+        "job_url": row.get("Job URL"),
+    }
+
+
+def _refresh_company_summaries(
+    company_configs,
+    previous_summaries,
+    jobs,
+    errors,
+    threshold,
+):
+    """Build report-compatible summaries from config and refreshed data."""
+    previous_by_name = {
+        str(row.get("Company") or row.get("company") or "")
+        .strip()
+        .casefold(): row
+        for row in previous_summaries
+        if row.get("Company") or row.get("company")
+    }
+    summaries = []
+    for company_config in company_configs:
+        company = str(company_config.get("company", "")).strip()
+        if not company:
+            continue
+        previous = previous_by_name.get(company.casefold(), {})
+        company_jobs = [
+            job for job in jobs
+            if str(job.get("company", "")).strip().casefold()
+            == company.casefold()
+        ]
+        unresolved = sum(
+            str(error.get("company", "")).strip().casefold()
+            == company.casefold()
+            for error in errors
+        )
+        previous_jobs_found = int(
+            previous.get("Jobs Found", previous.get("jobs_found", 0)) or 0
+        )
+        summaries.append({
+            "company": company,
+            "careers_url": company_config.get("careers_url", ""),
+            "status": (
+                "Complete"
+                if not unresolved
+                else "Partial"
+                if company_jobs
+                else "Failed"
+            ),
+            "pages_visited": previous.get(
+                "Pages Visited",
+                previous.get("pages_visited", 0),
+            ) or 0,
+            "jobs_found": max(previous_jobs_found, len(company_jobs)),
+            "preferred_location_jobs": len(company_jobs),
+            "matched_jobs": sum(
+                job.get("match_score") is not None
+                and job["match_score"] > threshold
+                for job in company_jobs
+            ),
+            "details": (
+                f"{unresolved} job URL(s) still unreadable; "
+                "see Scrape Errors."
+                if unresolved
+                else ""
+            ),
+        })
+    return summaries
+
+
 def retry_errors():
     seed_rows = json.loads(SEED.read_text(encoding="utf-8"))
     by_url = {str(row.get("url", "")).strip().lower(): row for row in seed_rows}
@@ -36,16 +143,7 @@ def retry_errors():
     company_summaries = _rows(workbook["Company Summary"])
     jobs_by_url = {}
     for row in old_jobs:
-        job = {
-            "company": row.get("Company"), "title": row.get("Job Title"),
-            "location": row.get("Location"), "experience": row.get("Experience"),
-            "match_score": row.get("Match Score (%)"),
-            "matching_skills": [x.strip() for x in (row.get("Matching Skills") or "").split(",") if x.strip()],
-            "missing_skills": [x.strip() for x in (row.get("Missing Skills") or "").split(",") if x.strip()],
-            "employment_type": row.get("Employment Type"), "posted": row.get("Date Posted"),
-            "scraped_at": row.get("Date Found"), "description": row.get("Job Description"),
-            "job_url": row.get("Job URL"),
-        }
+        job = _job_from_report_row(row)
         jobs_by_url[str(job["job_url"]).lower()] = job
 
     retries_by_company = defaultdict(list)
@@ -68,7 +166,30 @@ def retry_errors():
         candidate_min_experience=exp.get("minimum", 0), candidate_max_experience=exp.get("maximum", 2),
         candidate_education=profile.get_education(),
     )
-    settings = json.loads(Path("config/company_careers.json").read_text(encoding="utf-8"))["settings"]
+    evaluated_jobs = {}
+    for url, job in jobs_by_url.items():
+        evaluation = evaluator.evaluate(job)
+        if (
+            not evaluation["location_match"]["match"]
+            or not LocationMatcher.is_india_location(job.get("location"))
+        ):
+            continue
+        skill_match = evaluation["skill_match"]
+        job.update(
+            match_score=evaluation["final_score"],
+            matching_skills=skill_match["matched_skills"],
+            missing_skills=skill_match["missing_skills"],
+        )
+        evaluated_jobs[url] = job
+    jobs_by_url = evaluated_jobs
+    careers_config = json.loads(
+        Path("config/company_careers.json").read_text(encoding="utf-8")
+    )
+    settings = careers_config["settings"]
+    company_configs = [
+        company for company in careers_config.get("companies", [])
+        if company.get("enabled", True)
+    ]
     threshold = float(settings.get("minimum_match_score", 70))
     scraped_at = __import__("datetime").datetime.now().astimezone().isoformat(timespec="seconds")
     retry_errors_out = []
@@ -84,8 +205,26 @@ def retry_errors():
             for raw in scraped:
                 parsed = JDExtractor(raw.get("description", "")).extract_all()
                 job = {**parsed, **raw}
+                if str(job.get("experience") or "").strip().casefold() in {
+                    "",
+                    "none",
+                    "not specified",
+                    "unknown",
+                    "n/a",
+                }:
+                    job["experience"] = parsed.get(
+                        "experience",
+                        "Not specified",
+                    )
                 job["skills"] = list(dict.fromkeys(parsed.get("skills", []) + raw.get("skills", [])))
                 result = evaluator.evaluate(job)
+                if (
+                    not result["location_match"]["match"]
+                    or not LocationMatcher.is_india_location(
+                        job.get("location")
+                    )
+                ):
+                    continue
                 skill = result["skill_match"]
                 job.update(match_score=result["final_score"], matching_skills=skill["matched_skills"], missing_skills=skill["missing_skills"], scraped_at=scraped_at)
                 jobs_by_url[str(job["job_url"]).lower()] = job
@@ -98,14 +237,13 @@ def retry_errors():
     for error in invalid_errors:
         errors_by_url[str(error.get("job_url", "")).lower()] = error
 
-    for summary in company_summaries:
-        company = summary.get("Company")
-        subset = [j for j in jobs_by_url.values() if j.get("company") == company]
-        summary["Jobs Found"] = len(subset)
-        summary["Jobs Above 70.0%"] = sum((j.get("match_score") or 0) > threshold for j in subset)
-        unresolved = sum(e.get("company") == company for e in errors_by_url.values())
-        summary["Status"] = "Complete" if not unresolved else ("Partial" if subset else "Failed")
-        summary["Details"] = f"{unresolved} job URL(s) still unreadable; see Scrape Errors." if unresolved else ""
+    company_summaries = _refresh_company_summaries(
+        company_configs,
+        company_summaries,
+        list(jobs_by_url.values()),
+        list(errors_by_url.values()),
+        threshold,
+    )
 
     export_company_careers_report(
         list(jobs_by_url.values()), company_summaries, minimum_score=threshold,

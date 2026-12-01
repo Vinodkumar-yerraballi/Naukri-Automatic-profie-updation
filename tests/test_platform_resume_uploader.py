@@ -799,6 +799,7 @@ def test_foundit_skills_use_editable_search_and_save_selector(tmp_path):
         def __init__(self):
             self.search_value = ""
             self.selected = []
+            self.offered = ["SQL"]
 
         def locator(self, selector):
             assert selector == "li, [role='option']"
@@ -812,7 +813,9 @@ def test_foundit_skills_use_editable_search_and_save_selector(tmp_path):
             self.page = page
 
         def all(self):
-            return [Option(self.page)]
+            if self.page.search_value in self.page.offered:
+                return [Option(self.page)]
+            return []
 
     browser = CandidatePlatformBrowser("foundit")
     browser.page = Page()
@@ -823,9 +826,11 @@ def test_foundit_skills_use_editable_search_and_save_selector(tmp_path):
         opened_modal
     )
 
-    assert browser._update_foundit_skills(["Python"]) is True
-    assert modal.skill_field.click_count == 1
-    assert browser.page.selected == ["Python"]
+    assert browser._update_foundit_skills(
+        ["SQL (Joins, CTEs)"]
+    ) is True
+    assert modal.skill_field.click_count == 3
+    assert browser.page.selected == ["SQL"]
     assert saved == [modal]
 
 
@@ -974,13 +979,94 @@ def test_profile_updater_supports_shine_state(tmp_path):
     assert updater.is_current(resume) is False
 
 
-def test_shine_skills_are_deduplicated_without_truncating_names():
-    assert CandidatePlatformBrowser._clean_shine_skills(
+def test_skills_are_deduplicated_without_truncating_names():
+    assert CandidatePlatformBrowser._clean_skill_values(
         ["Linux", "Python", " linux ", "", None]
     ) == ["Linux", "Python"]
     assert CandidatePlatformBrowser._normalize_shine_skill("Linux ×") == (
         "linux"
     )
+
+
+def test_skill_groups_are_split_into_individual_options():
+    assert CandidatePlatformBrowser._clean_skill_values(
+        [
+            "SQL (Joins, CTEs, Window Functions)",
+            "Python (Pandas, NumPy)",
+            "Power BI, DAX",
+            "SQL",
+        ]
+    ) == [
+        "SQL",
+        "Joins",
+        "CTEs",
+        "Window Functions",
+        "Python",
+        "Pandas",
+        "NumPy",
+        "Power BI",
+        "DAX",
+    ]
+
+
+def test_foundit_month_selector_matches_abbreviation_to_full_month():
+    class Field:
+        def count(self):
+            return 1
+
+        def click(self, timeout):
+            pass
+
+    class Modal:
+        def locator(self, selector):
+            assert selector == "#startMonth"
+            return Field()
+
+    class Option:
+        def __init__(self, label):
+            self.label = label
+            self.clicked = False
+
+        def is_visible(self):
+            return True
+
+        def inner_text(self):
+            return self.label
+
+        def click(self, timeout):
+            self.clicked = True
+
+    class Options:
+        def __init__(self, values):
+            self.values = values
+
+        def all(self):
+            return self.values
+
+    class Page:
+        def __init__(self, options):
+            self.options = options
+
+        def locator(self, selector):
+            assert selector == "li, [role='option']"
+            return self.options
+
+        def wait_for_timeout(self, timeout):
+            pass
+
+    full_month = Option("August")
+    other_month = Option("July")
+    browser = CandidatePlatformBrowser("foundit")
+    browser.page = Page(Options([other_month, full_month]))
+
+    browser._select_foundit_dropdown_value(
+        Modal(),
+        "startMonth",
+        "Aug",
+    )
+
+    assert full_month.clicked
+    assert not other_month.clicked
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH"])

@@ -10,7 +10,7 @@ def test_instahyre_search_command_stores_jobs_without_applying(monkeypatch):
                 "work_modes": ["Hybrid"],
                 "experience": {"minimum": 0, "maximum": 2},
                 "max_searches_per_run": 1,
-                "max_jobs_per_run": 1,
+                "max_jobs_per_run": 2,
             }
 
     class ProfileManager:
@@ -70,6 +70,7 @@ def test_instahyre_search_command_stores_jobs_without_applying(monkeypatch):
                     "company": "Example",
                     "location": "Bangalore",
                     "description": "SQL and analytics",
+                    "posted": "5 minutes ago",
                 },
                 {
                     "job_url": "https://www.instahyre.com/job-2/",
@@ -77,6 +78,14 @@ def test_instahyre_search_command_stores_jobs_without_applying(monkeypatch):
                     "company": "Other",
                     "location": "Bangalore",
                     "description": "SQL and reporting",
+                    "posted": "2 days ago",
+                },
+                {
+                    "job_url": "https://www.instahyre.com/job-3/",
+                    "title": "Data Analyst",
+                    "company": "Unknown age",
+                    "location": "Bangalore",
+                    "description": "SQL and dashboards",
                 },
             ]
 
@@ -94,8 +103,11 @@ def test_instahyre_search_command_stores_jobs_without_applying(monkeypatch):
     main.run_instahyre_search()
 
     assert len(collectors) == 1
-    assert len(collectors[0].processed) == 1
+    assert len(collectors[0].processed) == 2
     assert collectors[0].processed[0]["source"] == "Instahyre"
     assert collectors[0].processed[0]["job_url"] == (
         "https://www.instahyre.com/job-1/"
+    )
+    assert collectors[0].processed[1]["job_url"] == (
+        "https://www.instahyre.com/job-3/"
     )

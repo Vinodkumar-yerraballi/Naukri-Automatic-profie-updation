@@ -20,7 +20,7 @@
 
 [![GitHub Actions](https://github.com/Vinodkumar-yerraballi/Naukri-Automatic-profie-updation/actions/workflows/daily-tests.yml/badge.svg)](https://github.com/Vinodkumar-yerraballi/Naukri-Automatic-profie-updation/actions/workflows/daily-tests.yml)
 
-A Python-based, review-first job-search and resume assistant. It searches configured roles on Naukri (with separate Instahyre and Shine search commands), evaluates listings against a candidate profile, stores opportunities locally, and prepares job-specific DOCX/TXT resume drafts for human review.
+A Python-based, review-first job-search and resume assistant. It searches configured roles on Naukri (with separate Instahyre, Foundit, and Shine search commands), evaluates listings against a candidate profile, stores opportunities locally, and prepares job-specific DOCX/TXT resume drafts for human review.
 
 The project also provides Playwright-based resume uploads and selected profile-field updates for supported platforms. Applications are not submitted automatically by default: each supported Naukri application requires individual approval.
 
@@ -32,20 +32,43 @@ The project also provides Playwright-based resume uploads and selected profile-f
 
 New to the project? Start with the Word-compatible [command-by-command guide](HOW_TO_RUN_PROJECT.doc). It explains Windows setup, browser sign-in, each supported command, job review, profile updates, scheduling, and troubleshooting without requiring you to read the older TXT files first.
 
-After collecting jobs, create an Excel tracker:
+For employer career-page crawling, including the supplied portal workbook,
+timeout retries, and which report each command creates, follow the
+[company careers guide](HOW_TO_RUN_COMPANY_CAREERS.txt).
+
+Successful Naukri, Instahyre, Foundit, Shine, LinkedIn-import, and regular
+pipeline runs refresh the combined Excel tracker automatically. To refresh it
+manually at any time:
 
 ```powershell
 .venv\Scripts\python.exe main.py --export-jobs-excel
 ```
 
-The workbook is generated at `data/reports/job_tracker.xlsx`. It includes job title, company, source platform, location, experience, project match score, stored key skills, status, date found, job URL, and a green **APPLY — OPEN JOB** hyperlink. A second sheet explains how to use it.
+The workbook is generated at `data/reports/job_tracker.xlsx`. The **Job Tracker** sheet shows the platform, date found, application date, score, status, and job link, with editable columns for your own status, hiring manager, referral, follow-up, and notes. The **Job Descriptions** sheet keeps the full collected descriptions. Your manual tracking-column edits are preserved when you export again. Jobs collected from the active search commands share this workbook; company-career scans continue to use their separate report.
 
-**Important:** The Excel APPLY link opens the original job listing; it does not submit an application. For a supported Naukri one-step application, return to the interactive command `python main.py`, review the job and resume, and approve that individual job in the terminal. The match score is the project's relevance score, not an employer ATS score. Export again after a search to refresh the workbook.
+**Important:** The Excel APPLY link opens the original job listing; it does not submit an application. For a supported Naukri one-step application, return to the interactive command `python main.py`, review the job and resume, and approve that individual job in the terminal. The match score is the project's relevance score, not an employer ATS score. You can manually export again at any time; your manual tracking fields will remain. Company-career scans continue to use their separate report.
+
+LinkedIn listings can be added without automating LinkedIn's logged-in pages:
+
+```powershell
+.\.venv\Scripts\python.exe main.py --import-linkedin-job
+```
+
+Copy the job URL and complete description from LinkedIn when prompted. The
+project scores and stores the listing, exports it to the shared tracker, and
+saves editable hiring-manager and referral message drafts under
+`data/processed/linkedin_outreach`. It does not update LinkedIn profile fields,
+send messages, or apply to jobs. Generate a resume-grounded LinkedIn headline
+and About proposal separately with
+`main.py --generate-profile-text linkedin`; review and copy that proposal
+yourself.
 
 ## What it does
 
 1. Searches Naukri for the configured roles and locations, or runs the
-   standalone `--search-instahyre` and `--search-shine` commands.
+   standalone `--search-instahyre`, `--search-foundit`, and `--search-shine`
+   commands. LinkedIn jobs can be imported from a copied job description with
+   `--import-linkedin-job`.
 2. Filters out listings outside the configured posting-age window.
 3. Scores jobs against your skills, experience, location, education, and
    preferences.
@@ -61,9 +84,16 @@ The workbook is generated at `data/reports/job_tracker.xlsx`. It includes job ti
 8. Saves profile-field proposals for review and requires explicit terminal
    confirmation before changing supported profile fields.
 9. Can generate one distinct, resume-grounded headline and About proposal per
-   platform per day, retaining history and never posting the text automatically.
+   platform per day, including LinkedIn, retaining history and never posting
+   the text automatically.
 10. With `application.auto_apply: true`, can attempt a supported one-step
    application after you approve that specific job in the terminal.
+
+Foundit search reads public result cards and their linked job descriptions,
+checks up to three result pages per role/location query, and keeps only India
+jobs matching configured locations. Posting ages are limited to what Foundit
+displays; minute-level freshness is reported only when the site provides it.
+Access denials and verification challenges are not bypassed.
 
 ## Project structure
 
@@ -330,6 +360,11 @@ To update Naukri only, without running the job search:
 .\.venv\Scripts\python.exe main.py --update-naukri-profile
 ```
 
+The command opens a PDF file picker. Select an actual text-based PDF exported
+from your editor; a DOCX or text file renamed to `.pdf` is not a PDF. The
+selected file is used for parsing and upload for this run and does not change
+the configured resume path.
+
 The command displays the proposed field values and changes them only after
 you type `APPLY`. A normal scheduled run does not apply headline, skills,
 employment, or project changes without that confirmation.
@@ -349,6 +384,10 @@ To update all enabled platforms once without starting the Naukri job search:
 ```powershell
 .\.venv\Scripts\python.exe main.py --update-all-profiles
 ```
+
+Profile-update commands open a PDF picker instead of requiring a valid
+`data\resume.pdf`. The all-platform command asks once and uses the selected
+resume for every enabled platform.
 
 ### Run every day
 
@@ -450,8 +489,8 @@ notes.
 - Each run searches up to `job_search.max_searches_per_run` role/location
   combinations, filters listings to `job_search.posted_within_hours`, and
   processes up to `job_search.max_jobs_per_run` listings (20 by default).
-  Job discovery currently runs on Naukri and Instahyre only; other platform
-  commands update resumes and, on supported sites, profile fields.
+  Job discovery currently runs on Naukri, Instahyre, and Shine. Foundit has
+  resume/profile support but no verified job-listing search adapter yet.
 - The job search rotates through configured role/location combinations. The
   defaults search up to eight combinations per run and favor listings posted
   within the last 24 hours.
@@ -489,10 +528,14 @@ Job searches use a tiered freshness ladder rather than a single cutoff. Each
 listing is checked against **1 hour, 6 hours, and then the configured window**
 (`posted_within_hours`, default 24), and the smallest window it fits is
 recorded. A job posted 3 hours ago therefore matches the 6-hour window rather
-than the 24-hour one, so the freshest listings surface first. Listings whose
-posting age is unknown or older than every window are skipped. The matched
-window is stored per job and shown in the Excel tracker's **Freshness**
-column.
+than the 24-hour one, so the freshest listings surface first. Listings known
+to be older than the configured window are skipped. Best-effort collection
+retains coarse or unknown-age listings after verifiable ages, and shows their
+reported age in the Excel tracker's **Freshness** column. Where a source
+reports minute-level age, exact ages are ranked ahead of coarse labels and
+the tracker marks verifiable postings at or under 10 minutes. "Today" and
+other rounded labels are not proof of a 10-minute posting time; freshness
+cannot be more precise than the source.
 
 ### Auto-upload the best-matching resume
 

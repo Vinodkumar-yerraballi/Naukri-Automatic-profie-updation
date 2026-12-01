@@ -10,6 +10,11 @@ from playwright.sync_api import Error as PlaywrightError
 
 from src.ingestion.naukri_browser import NaukriBrowser
 from src.ingestion.instahyre_browser import InstahyreBrowser
+from src.ingestion.foundit_job_search import FounditJobSearch
+from src.ingestion.linkedin_job_assistant import (
+    format_outreach_drafts,
+    validate_linkedin_job_url,
+)
 from src.ingestion.shine_job_search import ShineJobSearch
 from src.ingestion.company_careers import CompanyCareersScraper
 from src.ingestion.job_collector import JobCollector
@@ -26,6 +31,7 @@ from src.notification.notifier import Notifier
 from src.application.permission import PermissionManager
 from src.profile.resume_tailoring import ResumeTailoringService
 from src.profile.naukri_resume_uploader import NaukriResumeUploader
+from src.profile.resume_file_picker import select_resume_pdf
 from src.profile.platform_resume_uploader import (
     CandidatePlatformBrowser,
     PlatformProfileUpdater,
@@ -35,6 +41,7 @@ from src.profile.resume_profile_proposal import ResumeProfileProposal
 from src.profile.profile_text_proposal import ProfileTextProposal
 from src.pipelines.daily_scheduler import run_daily
 from src.matching.freshness_matcher import FreshnessMatcher
+from src.matching.location_matcher import LocationMatcher
 from scripts.daily_job_report import write_headless_review_report
 from scripts.export_jobs_excel import export_jobs
 from scripts.company_careers_report import export_company_careers_report
@@ -78,6 +85,7 @@ def generate_profile_text(platform: str) -> None:
     profile_configs = {
         "naukri": config_manager.get_naukri_profile_config(),
         **config_manager.get_resume_platform_configs(),
+        "linkedin": {},
         "instahyre": {
             "resume_path": config_manager.get_resume_tailoring_config().get(
                 "resume_path",
@@ -145,6 +153,89 @@ def generate_profile_text(platform: str) -> None:
             f"{selected_platform.title()} profile text proposal ready "
             f"for review: {output_path}"
         )
+
+
+def run_linkedin_job_import() -> None:
+    """Score a user-copied LinkedIn listing and create manual-review drafts."""
+    job_url = validate_linkedin_job_url(
+        input("Paste the LinkedIn job URL: ")
+    )
+    title = input("Job title: ").strip()
+    company = input("Company: ").strip()
+    location = input("Location (optional): ").strip()
+    experience = input("Experience requirement (optional): ").strip()
+    if not title or not company:
+        raise ValueError("A job title and company are required.")
+
+    print(
+        "Paste the complete job description. Enter END on its own line "
+        "when finished:"
+    )
+    description_lines = []
+    while True:
+        line = input()
+        if line.strip() == "END":
+            break
+        description_lines.append(line)
+    description = "\n".join(description_lines).strip()
+    if len(description) < 100:
+        raise ValueError(
+            "The pasted job description is too short to evaluate reliably."
+        )
+
+    config_manager = ConfigManager()
+    search_config = config_manager.get_job_search_config()
+    profile_manager = ProfileManager("config/profile.yaml")
+    profile_manager.load_profile()
+    experience_config = search_config.get("experience", {})
+    evaluator = JobEvaluator(
+        candidate_skills=profile_manager.get_all_skills(),
+        target_roles=profile_manager.get_target_roles(),
+        preferred_locations=search_config.get("locations", []),
+        preferred_work_modes=search_config.get("work_modes", []),
+        candidate_min_experience=experience_config.get("minimum", 0),
+        candidate_max_experience=experience_config.get("maximum", 2),
+        candidate_education=profile_manager.get_education(),
+    )
+    collector = JobCollector(
+        evaluator=evaluator,
+        repository=JobRepository(),
+        allow_unknown_experience=True,
+    )
+    result = collector.process_job(
+        job_description=description,
+        job_url=job_url,
+        source="LinkedIn",
+        job_metadata={
+            "title": title,
+            "company": company,
+            "location": location,
+            "experience": experience,
+        },
+    )
+    if result.get("skipped"):
+        print(
+            f"LinkedIn listing was not added: {result.get('skip_reason')}."
+        )
+        return
+
+    job_id = hashlib.sha256(job_url.encode("utf-8")).hexdigest()[:12]
+    output_path = (
+        Path("data/processed/linkedin_outreach")
+        / f"{datetime.now().strftime('%Y-%m-%d')}_{job_id}.txt"
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        f"Job: {title} at {company}\n"
+        f"URL: {job_url}\n\n"
+        f"Job description:\n{description}\n\n"
+        f"{format_outreach_drafts(title, company)}",
+        encoding="utf-8",
+    )
+    print(f"LinkedIn job was scored and saved to the local job database.")
+    print(f"Review hiring-manager/referral drafts: {output_path}")
+    print("No LinkedIn profile fields or messages were submitted.")
+    print(f"Excel tracker: {export_jobs()}")
 
 
 def run_company_careers_search() -> None:
@@ -278,6 +369,7 @@ def run_company_careers_search() -> None:
             errors = []
 
         company_jobs = []
+        locations_excluded = 0
         for scraped_job in scraped_jobs:
             description = scraped_job.get("description", "")
             extracted = JDExtractor(description).extract_all()
@@ -289,6 +381,17 @@ def run_company_careers_search() -> None:
                     + scraped_job.get("skills", [])
                 )),
             }
+            if str(job.get("experience") or "").strip().casefold() in {
+                "",
+                "none",
+                "not specified",
+                "unknown",
+                "n/a",
+            }:
+                job["experience"] = extracted.get(
+                    "experience",
+                    "Not specified",
+                )
             posted = str(job.get("posted", "") or "")
             try:
                 posted_date = date.fromisoformat(posted[:10])
@@ -300,8 +403,18 @@ def run_company_careers_search() -> None:
                 pass
             evaluation = evaluator.evaluate(job)
             skill_match = evaluation["skill_match"]
+            location_match = evaluation["location_match"]
+            if (
+                not location_match["match"]
+                or not LocationMatcher.is_india_location(
+                    job.get("location", "")
+                )
+            ):
+                locations_excluded += 1
+                continue
             job.update({
                 "match_score": evaluation["final_score"],
+                "matched_location": location_match["matched_location"],
                 "matching_skills": skill_match["matched_skills"],
                 "missing_skills": skill_match["missing_skills"],
                 "scraped_at": scraped_at,
@@ -313,6 +426,11 @@ def run_company_careers_search() -> None:
             details = (
                 f"{len(errors)} job URL(s) could not be read; see "
                 "Scrape Errors."
+            )
+        elif locations_excluded:
+            details = (
+                f"Excluded {locations_excluded} posting(s) outside the "
+                "configured preferred locations."
             )
         elif not company_jobs:
             details = (
@@ -334,7 +452,8 @@ def run_company_careers_search() -> None:
                 "careers_url": careers_url,
                 "status": status,
                 "pages_visited": pages_visited,
-                "jobs_found": len(company_jobs),
+                "jobs_found": len(scraped_jobs),
+                "preferred_location_jobs": len(company_jobs),
                 "matched_jobs": sum(
                     job["match_score"] > minimum_score
                     for job in company_jobs
@@ -571,6 +690,10 @@ def run_instahyre_search() -> None:
         day_offset=date.today().toordinal(),
     )
     max_jobs = max(1, int(search_config.get("max_jobs_per_run", 20)))
+    posted_within_hours = int(
+        search_config.get("posted_within_hours", 24)
+    )
+    freshness_matcher = FreshnessMatcher()
 
     profile_manager = ProfileManager("config/profile.yaml")
     profile_manager.load_profile()
@@ -601,9 +724,29 @@ def run_instahyre_search() -> None:
                 f"{role} in {location}"
             )
             for job in browser.search_jobs(role, location):
+                age_hours = freshness_matcher.age_hours(
+                    job.get("posted", "")
+                )
+                if (
+                    age_hours is not None
+                    and age_hours > posted_within_hours
+                ):
+                    continue
+                freshness_window = freshness_matcher.best_window(
+                    job.get("posted", ""),
+                    [1, 6, posted_within_hours],
+                )
+                if freshness_window is not None:
+                    job["freshness_window_hours"] = freshness_window
                 jobs_by_url.setdefault(job["job_url"], job)
 
-        jobs = list(jobs_by_url.values())[:max_jobs]
+        jobs = list(jobs_by_url.values())
+        jobs.sort(
+            key=lambda job: FreshnessMatcher.ordering_key(
+                job.get("posted", "")
+            )
+        )
+        jobs = jobs[:max_jobs]
         print(f"\nUnique Instahyre listings found: {len(jobs)}")
         inserted = updated = skipped = 0
         for job in jobs:
@@ -618,6 +761,135 @@ def run_instahyre_search() -> None:
             skipped += bool(result.get("skipped"))
         print(
             "Instahyre search complete. "
+            f"Added: {inserted}; refreshed: {updated}; "
+            f"skipped by experience filter: {skipped}. "
+            "No applications were submitted."
+        )
+    finally:
+        browser.close()
+
+
+def run_foundit_search() -> None:
+    """Search public Foundit listings and store preferred-location matches."""
+    config_manager = ConfigManager()
+    search_config = config_manager.get_job_search_config()
+    roles = search_config.get("roles", [])
+    locations = search_config.get("locations", [])
+    if not roles or not locations:
+        raise ValueError(
+            "Configure at least one job-search role and location before "
+            "searching Foundit."
+        )
+
+    max_searches = max(
+        1,
+        int(
+            search_config.get(
+                "max_searches_per_run",
+                len(roles) * len(locations),
+            )
+        ),
+    )
+    queries = _select_search_queries(
+        roles,
+        locations,
+        max_searches,
+        day_offset=date.today().toordinal(),
+    )
+    max_jobs = max(1, int(search_config.get("max_jobs_per_run", 20)))
+    posted_within_hours = int(
+        search_config.get("posted_within_hours", 24)
+    )
+    freshness_matcher = FreshnessMatcher()
+    location_matcher = LocationMatcher(
+        locations,
+        search_config.get("work_modes", []),
+    )
+
+    profile_manager = ProfileManager("config/profile.yaml")
+    profile_manager.load_profile()
+    experience_config = search_config.get("experience", {})
+    evaluator = JobEvaluator(
+        candidate_skills=profile_manager.get_all_skills(),
+        target_roles=profile_manager.get_target_roles(),
+        preferred_locations=locations,
+        preferred_work_modes=search_config.get("work_modes", []),
+        candidate_min_experience=experience_config.get("minimum", 0),
+        candidate_max_experience=experience_config.get("maximum", 2),
+        candidate_education=profile_manager.get_education(),
+    )
+    repository = JobRepository()
+    collector = JobCollector(
+        evaluator=evaluator,
+        repository=repository,
+        allow_unknown_experience=True,
+    )
+    browser = FounditJobSearch(headless=False)
+
+    try:
+        browser.start()
+        jobs_by_url = {}
+        for index, (role, location) in enumerate(queries, start=1):
+            remaining = max_jobs - len(jobs_by_url)
+            if remaining <= 0:
+                break
+            print(
+                f"\nFoundit search {index}/{len(queries)}: "
+                f"{role} in {location}"
+            )
+            for job in browser.search_jobs(
+                role,
+                location,
+                posted_within_hours,
+                max_results=remaining,
+            ):
+                posted = job.get("posted", "")
+                age_hours = freshness_matcher.age_hours(posted)
+                if (
+                    age_hours is not None
+                    and age_hours > posted_within_hours
+                ):
+                    continue
+                job_location = job.get("location", "")
+                if (
+                    not LocationMatcher.is_india_location(job_location)
+                    or not location_matcher.match_location(job_location)
+                ):
+                    print(
+                        "Skipping Foundit listing outside India or the "
+                        f"configured locations: {job.get('title', '')} "
+                        f"({job_location or 'location unavailable'})."
+                    )
+                    continue
+                freshness_window = freshness_matcher.best_window(
+                    posted,
+                    [1, 6, posted_within_hours],
+                )
+                if freshness_window is not None:
+                    job["freshness_window_hours"] = freshness_window
+                jobs_by_url.setdefault(job["job_url"], job)
+
+        jobs = list(jobs_by_url.values())
+        jobs.sort(
+            key=lambda job: freshness_matcher.ordering_key(
+                job.get("posted", "")
+            )
+        )
+        jobs = jobs[:max_jobs]
+        print(f"\nUnique Foundit listings found: {len(jobs)}")
+        inserted = updated = skipped = 0
+        for job in jobs:
+            result = collector.process_job(
+                job_description=job["description"],
+                job_url=job["job_url"],
+                source="Foundit",
+                job_metadata=job,
+            )
+            inserted += bool(result["inserted"])
+            updated += bool(result["updated"])
+            skipped += bool(result.get("skipped"))
+        print(
+            "Foundit search complete. "
             f"Added: {inserted}; refreshed: {updated}; "
             f"skipped by experience filter: {skipped}. "
             "No applications were submitted."
@@ -944,6 +1216,18 @@ def update_candidate_platform(
     finally:
         browser.close()
     return failures
+
+
+def _select_profile_resume(profile_config: dict) -> tuple[dict, str]:
+    """Choose one PDF and apply it to a platform's update configuration."""
+    configured_resume = profile_config.get(
+        "resume_path",
+        "data/resume.pdf",
+    )
+    resume_path = str(select_resume_pdf(configured_resume))
+    selected_config = dict(profile_config)
+    selected_config["resume_path"] = resume_path
+    return selected_config, resume_path
 
 
 def update_naukri_candidate_profile(
@@ -1385,9 +1669,14 @@ def main(run_review=True, headless=False, update_profiles=True):
                     posted,
                     [1, 6, posted_within_hours],
                 )
-                if posted and freshness_window is None:
+                age_hours = freshness_matcher.age_hours(posted)
+                if (
+                    age_hours is not None
+                    and age_hours > posted_within_hours
+                ):
                     print(
-                        "Skipping listing with older posting age: "
+                        "Skipping listing outside the configured posting "
+                        "window: "
                         f"{job_card.get('title', 'Unknown')} ({posted})"
                     )
                     continue
@@ -1402,6 +1691,11 @@ def main(run_review=True, headless=False, update_profiles=True):
         # ==================================================
 
         jobs = list(jobs_by_url.values())
+        jobs.sort(
+            key=lambda job: FreshnessMatcher.ordering_key(
+                job.get("posted", "")
+            )
+        )
 
         print(f"\nJobs found: {len(jobs)}")
 
@@ -1967,6 +2261,8 @@ def main(run_review=True, headless=False, update_profiles=True):
                 "submitted because interactive approval was not enabled."
             )
 
+        print(f"Excel job tracker refreshed: {export_jobs()}")
+
         # ==================================================
         # 18. Processing completed
         # ==================================================
@@ -2045,11 +2341,27 @@ if __name__ == "__main__":
         ),
     )
     actions.add_argument(
+        "--search-foundit",
+        action="store_true",
+        help=(
+            "Search public Foundit listings, score them against the resume, "
+            "and add preferred-location matches to the local review queue."
+        ),
+    )
+    actions.add_argument(
         "--search-shine",
         action="store_true",
         help=(
             "Search fresh Shine listings, score them against the resume, "
             "and create drafts for eligible descriptions."
+        ),
+    )
+    actions.add_argument(
+        "--import-linkedin-job",
+        action="store_true",
+        help=(
+            "Paste a LinkedIn job description to score and track it, and "
+            "create editable outreach drafts; nothing is sent."
         ),
     )
     actions.add_argument(
@@ -2083,6 +2395,7 @@ if __name__ == "__main__":
             "shine",
             "hirist",
             "wellfound",
+            "linkedin",
         ),
         metavar="PLATFORM",
         help=(
@@ -2149,7 +2462,7 @@ if __name__ == "__main__":
         "--update-naukri-profile",
         action="store_true",
         help=(
-            "Update Naukri resume, headline, skills, and projects without "
+            "Choose a PDF resume, then update Naukri profile fields without "
             "running the job search."
         ),
     )
@@ -2175,8 +2488,15 @@ if __name__ == "__main__":
         main(update_profiles=False)
     elif arguments.search_instahyre:
         run_instahyre_search()
+        print(f"Excel job tracker refreshed: {export_jobs()}")
+    elif arguments.search_foundit:
+        run_foundit_search()
+        print(f"Excel job tracker refreshed: {export_jobs()}")
     elif arguments.search_shine:
         run_shine_search()
+        print(f"Excel job tracker refreshed: {export_jobs()}")
+    elif arguments.import_linkedin_job:
+        run_linkedin_job_import()
     elif arguments.setup_naukri_session:
         config_manager = ConfigManager()
         profile_config = config_manager.get_naukri_profile_config()
@@ -2237,8 +2557,9 @@ if __name__ == "__main__":
     elif arguments.update_all_profiles:
         config_manager = ConfigManager()
         tailoring_config = config_manager.get_resume_tailoring_config()
-        profile_config = config_manager.get_naukri_profile_config()
-        naukri_resume = profile_config.get("resume_path", "data/resume.pdf")
+        profile_config, naukri_resume = _select_profile_resume(
+            config_manager.get_naukri_profile_config()
+        )
         naukri_tailoring_config = dict(tailoring_config)
         naukri_tailoring_config["resume_path"] = naukri_resume
         naukri_tailoring = ResumeTailoringService.from_config(
@@ -2274,9 +2595,11 @@ if __name__ == "__main__":
                 or platform_config.get("update_profile_fields", False)
             ):
                 continue
+            platform_config = dict(platform_config)
+            platform_config["resume_path"] = naukri_resume
             platform_resume = platform_config.get(
                 "resume_path",
-                "data/resume.pdf",
+                naukri_resume,
             )
             platform_tailoring = None
             if platform_config.get("update_profile_fields", False):
@@ -2310,7 +2633,9 @@ if __name__ == "__main__":
         platform_config = config_manager.get_resume_platform_configs()[
             platform
         ]
-        resume_path = platform_config.get("resume_path", "data/resume.pdf")
+        platform_config, resume_path = _select_profile_resume(
+            platform_config
+        )
         resume_tailoring = None
         if platform_config.get("update_profile_fields", False):
             resume_config = dict(
@@ -2337,9 +2662,10 @@ if __name__ == "__main__":
             raise RuntimeError("; ".join(failures))
     elif arguments.update_naukri_profile:
         config_manager = ConfigManager()
-        profile_config = config_manager.get_naukri_profile_config()
-        resume_path = profile_config.get("resume_path", "data/resume.pdf")
-        resume_config = config_manager.get_resume_tailoring_config()
+        profile_config, resume_path = _select_profile_resume(
+            config_manager.get_naukri_profile_config()
+        )
+        resume_config = dict(config_manager.get_resume_tailoring_config())
         resume_config["resume_path"] = resume_path
         resume_tailoring = ResumeTailoringService.from_config(resume_config)
         browser = NaukriBrowser(headless=False)

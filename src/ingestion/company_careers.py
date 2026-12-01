@@ -44,6 +44,15 @@ def _plain_text(value: str) -> str:
     return re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
 
 
+def _is_timeout_error(error) -> bool:
+    reason = getattr(error, "reason", error)
+    return (
+        isinstance(reason, TimeoutError)
+        or "timed out" in str(error).casefold()
+        or "timeout" in str(error).casefold()
+    )
+
+
 class _TextParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -346,30 +355,41 @@ class CompanyCareersScraper:
         parsed = urlsplit(url)
         robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
         if robots_url not in self._robots_cache:
-            self._wait()
             request = Request(robots_url, headers={"User-Agent": USER_AGENT})
-            try:
-                with urlopen(request, timeout=self.timeout_seconds) as response:
-                    content = response.read(512 * 1024).decode(
-                        "utf-8", errors="replace"
-                    )
-                parser = RobotFileParser(robots_url)
-                parser.parse(content.splitlines())
-                self._robots_cache[robots_url] = parser
-            except HTTPError as error:
-                if error.code == 404:
-                    parser = RobotFileParser(robots_url)
-                    parser.parse([])
-                    self._robots_cache[robots_url] = parser
-                else:
+            content = ""
+            for attempt in range(2):
+                self._wait()
+                try:
+                    with urlopen(
+                        request,
+                        timeout=self.timeout_seconds * (attempt + 1),
+                    ) as response:
+                        content = response.read(512 * 1024).decode(
+                            "utf-8", errors="replace"
+                        )
+                    break
+                except HTTPError as error:
+                    if error.code == 404:
+                        break
                     raise RuntimeError(
                         f"Could not read robots.txt for {url}: HTTP "
                         f"{error.code}"
                     ) from error
-            except (OSError, URLError) as error:
-                raise RuntimeError(
-                    f"Could not read robots.txt for {url}: {error}"
-                ) from error
+                except (OSError, URLError) as error:
+                    if attempt == 0 and _is_timeout_error(error):
+                        print(
+                            f"robots.txt timed out for {url}; retrying once "
+                            f"with a {self.timeout_seconds * 2}s timeout.",
+                            flush=True,
+                        )
+                        time.sleep(1)
+                        continue
+                    raise RuntimeError(
+                        f"Could not read robots.txt for {url}: {error}"
+                    ) from error
+            parser = RobotFileParser(robots_url)
+            parser.parse(content.splitlines())
+            self._robots_cache[robots_url] = parser
         return self._robots_cache[robots_url].can_fetch(USER_AGENT, url)
 
     def _fetch(self, url):

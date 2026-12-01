@@ -104,6 +104,7 @@ def _raise_on_stdin_read(*args, **kwargs):
 def test_headless_run_never_reads_stdin(monkeypatch, tmp_path):
     browser_instances = []
     repository = _Repository()
+    exports = []
 
     def create_browser(headless):
         browser = _Browser(headless)
@@ -115,6 +116,11 @@ def test_headless_run_never_reads_stdin(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "ProfileManager", _ProfileManager)
     monkeypatch.setattr(main, "JobRepository", lambda: repository)
     monkeypatch.setattr(
+        main,
+        "export_jobs",
+        lambda: exports.append("tracker.xlsx") or "tracker.xlsx",
+    )
+    monkeypatch.setattr(
         daily_job_report, "REPORT_DIR", tmp_path / "reports"
     )
     monkeypatch.setattr("builtins.input", _raise_on_stdin_read)
@@ -125,6 +131,7 @@ def test_headless_run_never_reads_stdin(monkeypatch, tmp_path):
     assert browser_instances[0].headless is True
     assert repository.jobs[0]["status"] == "needs_review"
     assert list((tmp_path / "reports").glob("headless_review_queue_*.md"))
+    assert exports == ["tracker.xlsx"]
 
 
 def test_headless_review_report_includes_score_and_needs_review_status(

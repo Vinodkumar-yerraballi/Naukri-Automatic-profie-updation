@@ -8,6 +8,12 @@ C:\\Users\\vinod\\Downloads\\company_india_jobs_flat.json (the grouped and flat 
 1. .\\.venv\\Scripts\\python.exe main.py --search-company-careers\par
 2. .\\.venv\\Scripts\\python.exe scripts\\retry_company_careers_errors.py (optional retry of failed URLs)\par
 3. .\\.venv\\Scripts\\python.exe scripts\\export_company_careers_json.py\par\par
+\b Separate workflow for the supplied 200-link Excel workbook\b0\par
+This workbook crawler uses the Excel file, not company_india_jobs_flat.json:\par
+.\\.venv\\Scripts\\python.exe scripts\\company_portal_monitor.py\par
+To retry saved timeout failures with a longer request timeout:\par
+.\\.venv\\Scripts\\python.exe scripts\\company_portal_monitor.py --retry-timeouts --timeout-seconds 30\par
+It creates data\\reports\\company_portal_openings.xlsx. A timeout is retried once automatically; HTTP 403 and robots.txt disallow rules are not bypassed.\par\par
 \b Outputs\b0\par
 data\\reports\\company_careers_jobs.xlsx contains readable descriptions, composite scores, matched/missing skills, company totals, and unresolved URLs.\par
 data\\reports\\company_careers_matches_over_70.json contains jobs scoring strictly above 70% and unresolved URL details.\par\par

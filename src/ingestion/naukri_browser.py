@@ -215,6 +215,7 @@ class NaukriBrowser:
         ):
             if section not in sections:
                 continue
+            self._dismiss_naukri_modal()
             try:
                 if updater(value):
                     changed.append(section)
@@ -222,6 +223,8 @@ class NaukriBrowser:
                 failures.append(
                     f"{section}: {type(error).__name__}: {error}"
                 )
+                self._dismiss_naukri_modal()
+        self._dismiss_naukri_modal()
         if failures:
             raise RuntimeError(
                 "Some Naukri profile fields could not be updated: "
@@ -246,9 +249,10 @@ class NaukriBrowser:
 
         self._open_naukri_section("Employment")
         card = self._naukri_section_card("Employment")
-        existing_rows = card.locator(".row.emp-list")
+        existing_rows = card.locator("[class*='emp-list']")
         changed = False
         for entry in entries:
+            self._dismiss_naukri_modal()
             title = entry["title"].strip()
             company = entry["company"].strip()
             start_date = entry.get("start_date")
@@ -286,56 +290,61 @@ class NaukriBrowser:
                 or not isinstance(is_current, bool)
                 or not isinstance(employment_type, str)
                 or not employment_type.strip()
-                or not role_skills
                 or (not is_current and (not end_year or not end_month))
                 or is_current
             ):
                 print(
                     "Naukri left an unmatched employment entry unchanged "
                     f"for '{title}' at '{company}': the form requires "
-                    "resume-supported dates, employment type, role skills, "
-                    "current status, and a notice period for a current role."
+                    "complete resume-supported dates, employment type, and "
+                    "current status. New current roles are left unchanged "
+                    "because the resume does not provide Naukri's required "
+                    "notice period."
                 )
                 continue
 
-            add_button = card.locator(".add")
+            add_button = card.locator("[class*='add-link']")
             if add_button.count() != 1:
                 raise RuntimeError(
                     "Naukri's Add employment control could not be identified."
                 )
             add_button.click(timeout=10000)
 
-            title_field = self.page.locator("#designationSugg")
-            company_field = self.page.locator("#companySugg")
-            if title_field.count() != 1 or company_field.count() != 1:
-                self._close_naukri_editor()
-                raise RuntimeError(
-                    "Naukri's employment title or company field was not found."
-                )
+            title_field = self._wait_for_naukri_editor_field(
+                "#FIELD_SUGGESTER_CURRENT_JOB_TITLE",
+                "Naukri's employment title field was not found.",
+            )
+            company_field = self._wait_for_naukri_editor_field(
+                "#FIELD_SUGGESTER_CURRENT_COMPANY_NAME",
+                "Naukri's employment company field was not found.",
+            )
 
             try:
                 title_field.fill(title)
                 company_field.fill(company)
 
                 description = entry.get("description")
-                description_field = self.page.locator("#jobDescription")
-                if (
-                    isinstance(description, str)
-                    and description.strip()
-                    and description_field.count() == 1
-                ):
+                if isinstance(description, str) and description.strip():
+                    description_field = self._wait_for_naukri_editor_field(
+                        "#FIELD_GPT_TEXTAREA_EDIT",
+                        "Naukri's employment description field was not found.",
+                    )
                     description_field.fill(description.strip())
 
                 self._select_naukri_date(
-                    "#startedYearFor",
+                    "#FIELD-PROFILE-DURATION-startYearFor",
                     start_year,
                 )
                 self._select_naukri_date(
-                    "#startedMonthFor",
+                    "#FIELD-PROFILE-DURATION-startMonthFor",
                     start_month,
                 )
 
-                radio_id = "yes" if is_current else "no"
+                radio_id = (
+                    "FIELD_CURRENT_EMPLOYMENT-yes"
+                    if is_current
+                    else "FIELD_CURRENT_EMPLOYMENT-no"
+                )
                 radio_label = self.page.locator(f"label[for='{radio_id}']")
                 radio = self.page.locator(f"#{radio_id}")
                 if radio_label.count() != 1 or radio.count() != 1:
@@ -351,18 +360,18 @@ class NaukriBrowser:
 
                 if not is_current:
                     self._select_naukri_date(
-                        "#workedTillYearFor",
+                        "#FIELD-PROFILE-DURATION-endYearFor",
                         end_year,
                     )
                     self._select_naukri_date(
-                        "#workedTillMonthFor",
+                        "#FIELD-PROFILE-DURATION-endMonthFor",
                         end_month,
                     )
 
                 type_selectors = {
-                    "full-time": "#expType_Full-time_F",
-                    "full time": "#expType_Full-time_F",
-                    "internship": "#expType_Internship_I",
+                    "full-time": "#FIELD_PROFILE_EMPLOYMENT_TYPE-F",
+                    "full time": "#FIELD_PROFILE_EMPLOYMENT_TYPE-F",
+                    "internship": "#FIELD_PROFILE_EMPLOYMENT_TYPE-I",
                 }
                 type_selector = type_selectors.get(
                     employment_type.strip().casefold()
@@ -372,17 +381,36 @@ class NaukriBrowser:
                     if type_selector
                     else self.page.locator("#unsupportedEmploymentType")
                 )
-                if type_control.count() != 1:
+                type_label = (
+                    self.page.locator(f"label[for='{type_selector[1:]}']")
+                    if type_selector
+                    else self.page.locator("#unsupportedEmploymentTypeLabel")
+                )
+                if type_control.count() != 1 or type_label.count() != 1:
                     raise RuntimeError(
                         "Naukri does not expose the proposed employment type "
                         f"'{employment_type}'."
                     )
-                type_control.check(timeout=5000)
+                type_label.click(timeout=5000)
+                if not type_control.is_checked():
+                    raise RuntimeError(
+                        "Naukri did not apply the proposed employment type."
+                    )
 
-                self._add_naukri_employment_skills(
-                    self.page.locator("#keySkillSugg"),
-                    role_skills,
+                skill_field = self.page.locator(
+                    "#FIELD_PROFILE_KEY_SKILLS"
                 )
+                if role_skills and skill_field.count() == 1:
+                    self._add_naukri_employment_skills(
+                        skill_field,
+                        role_skills,
+                    )
+                elif role_skills:
+                    print(
+                        "Naukri did not expose role-specific skills for this "
+                        f"employment entry '{title}'; those skills were "
+                        "left unchanged."
+                    )
 
                 save_button = self.page.get_by_role(
                     "button",
@@ -394,13 +422,15 @@ class NaukriBrowser:
                         "Naukri kept the employment Save button disabled; "
                         "no work-history record was saved."
                     )
-                self._save_naukri_editor("#companySugg")
+                self._save_naukri_editor(
+                    "#FIELD_SUGGESTER_CURRENT_COMPANY_NAME"
+                )
             except (PlaywrightError, RuntimeError, ValueError):
                 self._close_naukri_editor()
                 raise
 
             self.page.wait_for_timeout(300)
-            updated_rows = card.locator(".row.emp-list")
+            updated_rows = card.locator("[class*='emp-list']")
             if not any(
                 self._naukri_employment_matches(
                     title,
@@ -426,8 +456,9 @@ class NaukriBrowser:
         Existing skills are preserved; missing ones are added. If the
         keywords and bullets already match, the row is left untouched.
         """
+        self._dismiss_naukri_modal()
         edit_button = existing_row.locator(
-            ".edit[role='button'], .edit.icon[role='button']"
+            "[role='button'][class*='edit-icon']"
         )
         if edit_button.count() != 1:
             raise RuntimeError(
@@ -436,31 +467,35 @@ class NaukriBrowser:
         edit_button.first.click(timeout=10000)
         self.page.wait_for_timeout(500)
 
-        title_field = self.page.locator("#designationSugg")
-        company_field = self.page.locator("#companySugg")
-        description_field = self.page.locator("#jobDescription")
-        skill_field = self.page.locator("#keySkillSugg")
-        if any(field.count() != 1 for field in (
-            title_field, company_field, description_field, skill_field
-        )):
-            self._close_naukri_editor()
-            raise RuntimeError(
-                "Naukri's employment editor fields were not found."
-            )
+        title_field = self._wait_for_naukri_editor_field(
+            "#FIELD_SUGGESTER_CURRENT_JOB_TITLE",
+            "Naukri's employment title field was not found.",
+        )
+        company_field = self._wait_for_naukri_editor_field(
+            "#FIELD_SUGGESTER_CURRENT_COMPANY_NAME",
+            "Naukri's employment company field was not found.",
+        )
+        description_field = self._wait_for_naukri_editor_field(
+            "#FIELD_GPT_TEXTAREA_EDIT",
+            "Naukri's employment description field was not found.",
+        )
+        skill_field = self.page.locator("#FIELD_PROFILE_KEY_SKILLS")
 
         proposed_skills = self._clean_naukri_skills(entry.get("skills"))
         proposed_description = entry.get("description")
         if not isinstance(proposed_description, str):
             proposed_description = ""
 
-        existing_skills = {
-            self._normalize_naukri_skill(text)
-            for text in skill_field.locator(
-                "xpath=ancestor::div[contains(concat(' ', "
-                "normalize-space(@class), ' '), ' sWrap ')][1]"
-            ).locator(".chipsContainer .chip").all_inner_texts()
-            if text.strip()
-        }
+        existing_skills = set()
+        if skill_field.count() == 1:
+            existing_skills = {
+                self._normalize_naukri_skill(text)
+                for text in skill_field.locator(
+                    "xpath=ancestor::div[contains(concat(' ', "
+                    "normalize-space(@class), ' '), ' sWrap ')][1]"
+                ).locator(".chipsContainer .chip").all_inner_texts()
+                if text.strip()
+            }
         existing_description = description_field.input_value().strip()
 
         skills_changed = False
@@ -469,9 +504,14 @@ class NaukriBrowser:
                 skill for skill in proposed_skills
                 if self._normalize_naukri_skill(skill) not in existing_skills
             ]
-            if missing:
+            if missing and skill_field.count() == 1:
                 self._add_naukri_employment_skills(skill_field, missing)
                 skills_changed = True
+            elif missing:
+                print(
+                    "Naukri did not expose role-specific skills in this "
+                    "employment editor; those skills were left unchanged."
+                )
 
         description_changed = False
         if proposed_description and existing_description != proposed_description:
@@ -483,7 +523,9 @@ class NaukriBrowser:
             return False
 
         try:
-            self._save_naukri_editor("#designationSugg")
+            self._save_naukri_editor(
+                "#FIELD_SUGGESTER_CURRENT_JOB_TITLE"
+            )
         except (PlaywrightError, RuntimeError, ValueError):
             self._close_naukri_editor()
             raise
@@ -514,9 +556,11 @@ class NaukriBrowser:
         start_date: object,
         existing_row,
     ) -> bool:
-        existing_title = existing_row.locator(".emp-desg")
-        existing_company = existing_row.locator(".emp-org")
-        existing_dates = existing_row.locator(".experienceType")
+        existing_title = existing_row.locator("[class*='emp-desg']")
+        existing_company = existing_row.locator("[class*='emp-org']")
+        existing_dates = existing_row.locator(
+            "[class*='experienceType']"
+        )
         if (
             existing_title.count() != 1
             or existing_company.count() != 1
@@ -686,11 +730,15 @@ class NaukriBrowser:
         return year_match.group(), month
 
     def _open_naukri_section(self, section: str) -> None:
-        # Naukri renders profile sections directly on the page as widget
-        # cards; there is no longer a separate sidebar navigation list.
         heading = self.page.locator(
-            ".widgetHead .widgetTitle, .widgetHead [role='heading']"
+            "[class*='widgetHead'] [class*='widgetTitle']"
         ).filter(has_text=section)
+        try:
+            heading.first.wait_for(state="visible", timeout=10000)
+        except PlaywrightError as error:
+            raise RuntimeError(
+                f"Could not find Naukri's {section} profile section."
+            ) from error
         if heading.count() == 0:
             raise RuntimeError(
                 f"Could not find Naukri's {section} profile section."
@@ -700,54 +748,103 @@ class NaukriBrowser:
 
     def _naukri_section_card(self, section: str):
         heading = self.page.locator(
-            ".widgetHead .widgetTitle, .widgetHead [role='heading']"
+            "[class*='widgetHead'] [class*='widgetTitle']"
         ).filter(has_text=section)
+        try:
+            heading.first.wait_for(state="visible", timeout=10000)
+        except PlaywrightError as error:
+            raise RuntimeError(
+                f"Naukri's {section} section did not load."
+            ) from error
         if heading.count() == 0:
             raise RuntimeError(
                 f"Naukri's {section} section did not load."
             )
         return heading.first.locator(
-            "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), "
-            "' '), ' widgetHead ')][1]/following-sibling::div[contains(concat(' ', "
-            "normalize-space(@class), ' '), ' widgetCont ')][1]"
+            "xpath=ancestor::div[contains(@class, 'card')][1]"
         )
 
-    def _open_naukri_editor(self, aria_label: str):
-        edit_button = self.page.get_by_role("button", name=aria_label)
-        try:
-            edit_button.first.wait_for(state="visible", timeout=10000)
-        except PlaywrightError as error:
-            raise RuntimeError(
-                f"Could not identify Naukri's '{aria_label}' editor."
-            ) from error
-        visible_buttons = [
-            edit_button.nth(index)
-            for index in range(edit_button.count())
-            if edit_button.nth(index).is_visible()
-        ]
-        if len(visible_buttons) != 1:
-            raise RuntimeError(
-                f"Expected one visible Naukri '{aria_label}' editor, found "
-                f"{len(visible_buttons)}."
+    def _dismiss_naukri_modal(self) -> None:
+        dialogs = self.page.get_by_role("dialog")
+        for _ in range(3):
+            visible_dialog = next(
+                (
+                    dialogs.nth(index)
+                    for index in range(dialogs.count())
+                    if dialogs.nth(index).is_visible()
+                ),
+                None,
             )
-        try:
-            visible_buttons[0].click(timeout=10000)
-        except PlaywrightError as first_error:
-            # Naukri can leave a success/feedback layer above the profile
-            # after the prior section is saved. Dismiss that transient layer
-            # and retry the editor control once before reporting a failure.
+            if visible_dialog is None:
+                return
             self.page.keyboard.press("Escape")
-            self.page.wait_for_timeout(300)
             try:
-                visible_buttons[0].click(timeout=10000)
-            except PlaywrightError as retry_error:
+                visible_dialog.wait_for(state="hidden", timeout=3000)
+            except PlaywrightError as error:
                 raise RuntimeError(
-                    f"Naukri's '{aria_label}' control remained blocked after "
-                    "dismissing the transient overlay. Close any profile "
-                    "message or modal and retry the update."
-                ) from retry_error
-        self.page.wait_for_timeout(300)
-        return self.page
+                    "A Naukri dialog is blocking profile updates. Close it "
+                    "manually and retry."
+                ) from error
+        raise RuntimeError(
+            "Naukri still has an open dialog. Close it and retry."
+        )
+
+    def _open_naukri_editor(
+        self,
+        aria_label: str,
+        field_selector: str,
+    ):
+        self._dismiss_naukri_modal()
+        last_error = None
+        for attempt in range(2):
+            edit_button = self.page.get_by_role(
+                "button",
+                name=aria_label,
+            )
+            try:
+                edit_button.first.wait_for(state="visible", timeout=10000)
+                visible_buttons = [
+                    edit_button.nth(index)
+                    for index in range(edit_button.count())
+                    if edit_button.nth(index).is_visible()
+                ]
+                if len(visible_buttons) != 1:
+                    raise RuntimeError(
+                        f"Expected one visible Naukri '{aria_label}' editor, "
+                        f"found {len(visible_buttons)}."
+                    )
+                visible_buttons[0].click(timeout=10000)
+                self._wait_for_naukri_editor_field(
+                    field_selector,
+                    f"Naukri's '{aria_label}' field was not found.",
+                )
+                return self.page
+            except (PlaywrightError, RuntimeError) as error:
+                last_error = error
+                self._dismiss_naukri_modal()
+                if attempt == 0:
+                    self.page.wait_for_timeout(300)
+        raise RuntimeError(
+            f"Could not open Naukri's '{aria_label}' editor: {last_error}"
+        ) from last_error
+
+    def _wait_for_naukri_editor_field(
+        self,
+        field_selector: str,
+        error_message: str,
+    ):
+        field = self.page.locator(
+            f"[role='dialog'] {field_selector}"
+        )
+        try:
+            field.wait_for(state="visible", timeout=10000)
+        except PlaywrightError as error:
+            self._close_naukri_editor()
+            raise RuntimeError(error_message) from error
+        if field.count() != 1:
+            self._close_naukri_editor()
+            raise RuntimeError(error_message)
+        return field
 
     def _save_naukri_editor(self, field_selector: str) -> None:
         save_button = self.page.get_by_role(
@@ -797,19 +894,20 @@ class NaukriBrowser:
     def _update_naukri_headline(self, headline: object) -> bool:
         if not isinstance(headline, str) or not headline.strip():
             return False
-        self._open_naukri_editor("Edit resume headline")
-        field = self.page.locator("#resumeHeadlineTxt")
-        if field.count() != 1:
-            self._close_naukri_editor()
-            raise RuntimeError(
-                "Naukri's resume headline field was not found."
-            )
+        self._open_naukri_editor(
+            "Edit resume headline",
+            "#FIELD_GPT_TEXTAREA_EDIT",
+        )
+        field = self._wait_for_naukri_editor_field(
+            "#FIELD_GPT_TEXTAREA_EDIT",
+            "Naukri's resume headline field was not found.",
+        )
         if field.input_value().strip() == headline.strip():
             self._close_naukri_editor()
             return False
         try:
             field.fill(headline.strip())
-            self._save_naukri_editor("#resumeHeadlineTxt")
+            self._save_naukri_editor("#FIELD_GPT_TEXTAREA_EDIT")
         except (PlaywrightError, RuntimeError, ValueError):
             self._close_naukri_editor()
             raise
@@ -828,11 +926,14 @@ class NaukriBrowser:
         if not values:
             return False
 
-        self._open_naukri_editor("Edit key skills")
-        field = self.page.locator("#keySkillSugg")
-        if field.count() != 1:
-            self._close_naukri_editor()
-            raise RuntimeError("Naukri's key-skills field was not found.")
+        self._open_naukri_editor(
+            "Edit key skills",
+            "#FIELD_PROFILE_KEY_SKILLS",
+        )
+        field = self._wait_for_naukri_editor_field(
+            "#FIELD_PROFILE_KEY_SKILLS",
+            "Naukri's key-skills field was not found.",
+        )
 
         existing = {
             self._normalize_naukri_skill(text)
@@ -874,7 +975,7 @@ class NaukriBrowser:
                 existing = current_skills
                 added_skills.append(skill)
             if added_skills:
-                self._save_naukri_editor("#keySkillSugg")
+                self._save_naukri_editor("#FIELD_PROFILE_KEY_SKILLS")
             else:
                 self._close_naukri_editor()
         except (PlaywrightError, RuntimeError, ValueError):
@@ -937,15 +1038,18 @@ class NaukriBrowser:
 
         self._open_naukri_section("Projects")
         card = self._naukri_section_card("Projects")
+        title_selector = (
+            "[class*='project-list'] [class*='title'] "
+            "> span[class*='truncate']"
+        )
         existing = {
             title.strip().casefold()
-            for title in card.locator(
-                ".project-list .truncate.typ-14Bold"
-            ).all_inner_texts()
+            for title in card.locator(title_selector).all_inner_texts()
             if title.strip()
         }
         changed = False
         for entry in entries:
+            self._dismiss_naukri_modal()
             title = entry["title"].strip()
             if title.casefold() in existing:
                 # JobRight-style: the project already exists. Open its editor
@@ -954,26 +1058,27 @@ class NaukriBrowser:
                 if self._reconcile_naukri_project_row(card, title, entry):
                     changed = True
                 continue
-            add_button = card.locator(".add")
+            add_button = card.locator("[class*='add-link']")
             if add_button.count() != 1:
                 raise RuntimeError(
                     "Naukri's Add project control could not be identified."
                 )
             add_button.click(timeout=10000)
             self.page.wait_for_timeout(300)
-            title_field = self.page.locator("#projectTitle")
-            details_field = self.page.locator("#projectDetails")
-            if title_field.count() != 1 or details_field.count() != 1:
-                self._close_naukri_editor()
-                raise RuntimeError(
-                    "Naukri's project editor fields were not found."
-                )
+            title_field = self._wait_for_naukri_editor_field(
+                "#FIELD_INPUT_PROJECT_TITLE",
+                "Naukri's project title field was not found.",
+            )
+            details_field = self._wait_for_naukri_editor_field(
+                "#FIELD_GPT_TEXTAREA_EDIT",
+                "Naukri's project description field was not found.",
+            )
             try:
                 title_field.fill(title)
                 description = entry.get("description")
                 if isinstance(description, str) and description.strip():
                     details_field.fill(description.strip())
-                self._save_naukri_editor("#projectTitle")
+                self._save_naukri_editor("#FIELD_INPUT_PROJECT_TITLE")
             except (PlaywrightError, RuntimeError, ValueError):
                 self._close_naukri_editor()
                 raise
@@ -994,18 +1099,18 @@ class NaukriBrowser:
         only when they differ from the resume. If the bullets already match,
         the entry is left untouched.
         """
-        project_rows = card.locator(".project-list .row")
+        self._dismiss_naukri_modal()
+        project_titles = card.locator(
+            "[class*='project-list'] [class*='title'] "
+            "> span[class*='truncate']"
+        )
         target_row = None
-        for index in range(project_rows.count()):
-            row = project_rows.nth(index)
-            title_locator = row.locator(".truncate.typ-14Bold")
-            if (
-                title_locator.count() == 1
-                and self._normalize_naukri_skill(
-                    title_locator.first.inner_text()
-                ) == self._normalize_naukri_skill(title)
-            ):
-                target_row = row
+        for index in range(project_titles.count()):
+            title_locator = project_titles.nth(index)
+            if title_locator.inner_text().strip().casefold() == title.casefold():
+                target_row = title_locator.locator(
+                    "xpath=ancestor::div[contains(@class, 'title')][1]"
+                )
                 break
         if target_row is None:
             raise RuntimeError(
@@ -1014,7 +1119,7 @@ class NaukriBrowser:
             )
 
         edit_button = target_row.locator(
-            ".edit[role='button'], .edit.icon[role='button']"
+            "[role='button'][class*='edit-icon']"
         )
         if edit_button.count() != 1:
             raise RuntimeError(
@@ -1023,13 +1128,14 @@ class NaukriBrowser:
         edit_button.first.click(timeout=10000)
         self.page.wait_for_timeout(300)
 
-        title_field = self.page.locator("#projectTitle")
-        details_field = self.page.locator("#projectDetails")
-        if title_field.count() != 1 or details_field.count() != 1:
-            self._close_naukri_editor()
-            raise RuntimeError(
-                "Naukri's project editor fields were not found."
-            )
+        title_field = self._wait_for_naukri_editor_field(
+            "#FIELD_INPUT_PROJECT_TITLE",
+            "Naukri's project title field was not found.",
+        )
+        details_field = self._wait_for_naukri_editor_field(
+            "#FIELD_GPT_TEXTAREA_EDIT",
+            "Naukri's project description field was not found.",
+        )
 
         proposed_description = entry.get("description")
         if not isinstance(proposed_description, str):
@@ -1039,7 +1145,7 @@ class NaukriBrowser:
         if proposed_description and existing_description != proposed_description:
             try:
                 details_field.fill(proposed_description.strip())
-                self._save_naukri_editor("#projectTitle")
+                self._save_naukri_editor("#FIELD_INPUT_PROJECT_TITLE")
             except (PlaywrightError, RuntimeError, ValueError):
                 self._close_naukri_editor()
                 raise

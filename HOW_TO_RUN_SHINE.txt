@@ -32,11 +32,15 @@ the project's .venv virtual environment.
    data\shine_session_state.json to keep the sign-in available to later
    commands. Treat that file and data\shine_browser_profile as sensitive.
 
-2. Replace data\resume.pdf with your updated, text-based resume.
+2. Keep an actual text-based PDF resume ready to select. A DOCX or text file
+   renamed to .pdf is not a PDF.
 
 3. Update Shine only:
 
    .venv\Scripts\python.exe main.py --update-shine-profile
+
+   The command opens a PDF picker. Select the resume to use for parsing and
+   upload during this run; it does not change the configured resume path.
 
 The command uploads the resume when its contents differ from the last
 confirmed upload. The upload state is stored in
@@ -52,8 +56,11 @@ the corresponding shine_profile URL in config\job_preferences.yaml.
 The updater also uses resume-supported details to update Shine's profile
 summary and skills. New skills are assigned the configured
 `shine_profile.skill_experience` value (currently `0.5 years`); existing
-skills are preserved, and Shine's current limit is enforced. Change this
-value in `config\job_preferences.yaml` if a different tenure is accurate.
+skills are preserved, and Shine's current limit is enforced. Comma-separated
+skill groups in the proposal are expanded into individual skills; only exact
+options offered by Shine are added, and unavailable skills are reported.
+Change this value in `config\job_preferences.yaml` if a different tenure is
+accurate.
 Employment entries are left unchanged when the current form requires job
 details that are not present in the resume proposal. Shine's current editor
 does not provide supported project or education editors, and the

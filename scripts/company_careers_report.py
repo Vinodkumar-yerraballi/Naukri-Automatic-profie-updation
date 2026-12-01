@@ -15,7 +15,7 @@ JOB_HEADERS = [
     "Job Title",
     "Location",
     "Experience",
-    "Match Score (%)",
+    "Resume Match Score (%)",
     "Matching Skills",
     "Missing Skills",
     "Employment Type",
@@ -46,9 +46,9 @@ def _format_sheet(sheet, headers, rows, table_name=None):
         row_number = sheet.max_row
         for cell in sheet[row_number]:
             cell.alignment = Alignment(vertical="top", wrap_text=True)
-        if "Match Score (%)" in headers:
+        if "Resume Match Score (%)" in headers:
             score_cell = sheet.cell(
-                row_number, headers.index("Match Score (%)") + 1
+                row_number, headers.index("Resume Match Score (%)") + 1
             )
             score_cell.number_format = '0.00"%"'
         if "Job URL" in headers and "Open Job" in headers:
@@ -148,6 +148,7 @@ def export_company_careers_report(
         "Status",
         "Pages Visited",
         "Jobs Found",
+        "Preferred-location Jobs",
         f"Jobs Above {minimum_score}%",
         "Details",
     ]
@@ -159,6 +160,7 @@ def export_company_careers_report(
             result.get("status", ""),
             result.get("pages_visited", 0),
             result.get("jobs_found", 0),
+            result.get("preferred_location_jobs", result.get("jobs_found", 0)),
             result.get("matched_jobs", 0),
             result.get("details", ""),
         ])
@@ -196,7 +198,7 @@ def export_company_careers_report(
         "Job Title",
         "Skill",
         "Candidate Match",
-        "Match Score (%)",
+        "Resume Match Score (%)",
         "Job URL",
     ]
     _format_sheet(

@@ -1,19 +1,63 @@
-﻿Company career jobs: run and review
+Company career openings: run and review
 
-Inputs
-- C:\Users\vinod\Downloads\company_india_jobs.json (company grouped source)
-- C:\Users\vinod\Downloads\company_india_jobs_flat.json (1,233 job URLs used by the scraper)
+Run all commands from the project root in PowerShell:
 
-Output files
-- data\reports\company_careers_jobs.xlsx: descriptions, composite scores, matched/missing skills, resume skill coverage, company summary, and scrape errors
-- data\reports\company_careers_matches_over_70.json: jobs scoring strictly above 70%, plus scrape errors
+cd "C:\Users\vinod\OneDrive\Desktop\Naukri-Automatic-profie-updation"
 
-Run from the project folder in PowerShell
-1. .\.venv\Scripts\python.exe main.py --search-company-careers
-2. .\.venv\Scripts\python.exe scripts\retry_company_careers_errors.py  (optional: retries prior failures)
-3. .\.venv\Scripts\python.exe scripts\export_company_careers_json.py
+There are two separate company-career workflows. Do not run every Python file
+individually; use the commands below for the workflow you want.
 
-The scraper reads public job URLs listed in config\company_careers.json under settings.seed_jobs_file. The current path points to company_india_jobs_flat.json. The grouped JSON contains the corresponding company/job source data and summary.
+WORKFLOW A - Crawl the supplied 200-link Excel workbook
 
-Scores use config\profile.yaml and config\job_preferences.yaml. Resume Skill Coverage (%) is a separate skills-only comparison against data\resume.pdf. Jobs at exactly 70% are excluded; only scores above 70% appear in the JSON. Inaccessible URLs and invalid placeholders are recorded in the Excel and JSON scrape_errors list.
+Input workbook:
+C:\Users\vinod\Downloads\200 - Career Portal Links (1).xlsx
 
+Run the crawl:
+.\.venv\Scripts\python.exe scripts\company_portal_monitor.py
+
+The script normalizes and deduplicates the portal URLs, checks robots.txt,
+then crawls accessible public career pages. It saves:
+- data\reports\company_portal_openings.xlsx
+- data\reports\company_portal_crawl_checkpoint.json
+
+If the report contains a timeout error, retry only checkpointed timeouts with
+a longer request timeout:
+.\.venv\Scripts\python.exe scripts\company_portal_monitor.py --retry-timeouts --timeout-seconds 30
+
+Each robots.txt request already gets one automatic retry with twice the
+configured timeout. The command above retries remaining timeout failures on
+a later run. Successful portals are reused from the checkpoint. HTTP 403,
+robots.txt disallow rules, and verification challenges are not bypassed.
+
+If you moved or renamed the Excel input, update the INPUT path near the top
+of scripts\company_portal_monitor.py before running the command.
+
+WORKFLOW B - Search configured seed job URLs
+
+This separate workflow reads the seed file configured at
+settings.seed_jobs_file in config\company_careers.json. Start the search:
+.\.venv\Scripts\python.exe main.py --search-company-careers
+
+Optionally retry unreadable job-detail URLs from that workflow:
+.\.venv\Scripts\python.exe scripts\retry_company_careers_errors.py
+
+Export its results and error list to JSON:
+.\.venv\Scripts\python.exe scripts\export_company_careers_json.py
+
+This workflow saves data\reports\company_careers_jobs.xlsx and
+data\reports\company_careers_matches_over_70.json. It does not process the
+200-link Excel workbook; use Workflow A for that input.
+
+HOW TO REVIEW RESULTS
+
+In the Workflow A workbook, use Portal Summary to see each source URL, status,
+pages visited, listings found, and any error. Preferred Location Jobs contains
+only jobs matching India and the locations in config\job_preferences.yaml.
+The resume match score is this project's relevance estimate, not an employer
+ATS score. The crawler is bounded and cannot guarantee a complete inventory.
+
+Timeouts may be temporary; retry them with the command above. If a portal
+returns HTTP 403 or disallows crawling in robots.txt, use the employer's
+public jobs page manually or an officially documented public feed/API. Do not
+disable robots checks or attempt to bypass access controls. JavaScript-only
+pages may need a site-specific adapter or an official job export.

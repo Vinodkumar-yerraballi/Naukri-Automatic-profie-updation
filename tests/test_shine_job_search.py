@@ -39,6 +39,86 @@ def test_shine_description_extractor_requires_a_delimited_full_description():
     ) == ""
 
 
+def test_shine_keeps_coarse_and_unknown_age_after_exact_fresh_jobs():
+    class FakeLocator:
+        def __init__(self, text="", href=None):
+            self.text = text
+            self.href = href
+
+        def count(self):
+            return 1
+
+        def all(self):
+            return [self]
+
+        def is_visible(self):
+            return True
+
+        def inner_text(self):
+            return self.text
+
+        def get_attribute(self, name):
+            assert name == "href"
+            return self.href
+
+    class FakeCard:
+        def __init__(self, title, posted, href):
+            self.text = f"{title} Bangalore {posted}".strip()
+            self.values = {
+                ShineJobSearch.TITLE_SELECTOR: FakeLocator(title, href),
+                ShineJobSearch.COMPANY_SELECTOR: FakeLocator("Example"),
+                ShineJobSearch.POSTED_SELECTOR: FakeLocator(posted),
+            }
+
+        def locator(self, selector):
+            return self.values[selector]
+
+        def inner_text(self):
+            return self.text
+
+    class FakeCards:
+        def __init__(self, items):
+            self.items = items
+
+        def count(self):
+            return len(self.items)
+
+        def all(self):
+            return self.items
+
+    class FakePage:
+        def __init__(self, cards):
+            self.cards = FakeCards(cards)
+
+        def goto(self, *args, **kwargs):
+            return None
+
+        def title(self):
+            return "Shine jobs"
+
+        def locator(self, selector):
+            assert selector == ShineJobSearch.CARD_SELECTOR
+            return self.cards
+
+    search = ShineJobSearch()
+    search.page = FakePage([
+        FakeCard("Unknown age", "", "/jobs/unknown"),
+        FakeCard("Today age", "Today", "/jobs/today"),
+        FakeCard("Five minutes", "5 minutes ago", "/jobs/five"),
+        FakeCard("Old", "3 days ago", "/jobs/old"),
+    ])
+    search.context = object()
+    search._get_job_description = lambda _url: "A verified job description. " * 5
+
+    jobs = search.search_jobs("Data Analyst", "Bangalore", 24)
+
+    assert [job["title"] for job in jobs] == [
+        "Five minutes",
+        "Today age",
+        "Unknown age",
+    ]
+
+
 def test_shine_search_only_creates_drafts_at_configured_match_threshold(
     monkeypatch,
     capsys,
@@ -59,6 +139,12 @@ def test_shine_search_only_creates_drafts_at_configured_match_threshold(
 
         def get_minimum_score(self):
             return 75
+
+        def get_naukri_profile_config(self):
+            return {}
+
+        def get_resume_platform_configs(self):
+            return {}
 
     class ProfileManager:
         def __init__(self, path):
@@ -159,6 +245,11 @@ def test_shine_search_only_creates_drafts_at_configured_match_threshold(
         main.ResumeTailoringService,
         "from_config",
         lambda config: tailoring,
+    )
+    monkeypatch.setattr(
+        main,
+        "upload_resume_to_enabled_profiles",
+        lambda *args, **kwargs: [],
     )
 
     main.run_shine_search()

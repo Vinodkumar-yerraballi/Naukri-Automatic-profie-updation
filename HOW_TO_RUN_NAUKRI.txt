@@ -18,11 +18,15 @@ update profile fields.
 Sign in yourself in the browser and press Enter in PowerShell. The saved
 session is in data\naukri_browser_profile; keep that directory private.
 
-Replace data\resume.pdf with your updated text-based PDF. To upload the
-changed resume and update resume-supported profile fields without starting the
-job search, run:
+To upload a resume and update resume-supported profile fields without
+starting the job search, run:
 
    .venv\Scripts\python.exe main.py --update-naukri-profile
+
+The command opens a file picker. Select an actual text-based PDF exported
+from your editor; a DOCX or text file renamed to .pdf is not a PDF. The
+selected file is used for parsing and upload for this run, without changing
+the configured resume path.
 
 The command uploads a changed resume and updates the sections selected in
 `naukri_profile.profile_update_sections` in config\job_preferences.yaml. The
@@ -33,6 +37,9 @@ data\naukri_profile_update.json after approval. To force a fresh profile-field
 check on every enabled platform, including Naukri, run:
 
    .venv\Scripts\python.exe main.py --update-all-profiles
+
+The all-platform command opens one PDF picker and reuses the selected resume
+for every enabled platform.
 
 The updater preserves existing key skills and work-history entries. It does
 not delete and re-add skills. A proposed skill is saved only when Naukri

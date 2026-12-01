@@ -62,9 +62,9 @@ class FakeTextLocator:
 class FakeEmploymentRow:
     def __init__(self, title, company, dates):
         self.fields = {
-            ".emp-desg": FakeTextLocator(title),
-            ".emp-org": FakeTextLocator(company),
-            ".experienceType": FakeTextLocator(dates),
+            "[class*='emp-desg']": FakeTextLocator(title),
+            "[class*='emp-org']": FakeTextLocator(company),
+            "[class*='experienceType']": FakeTextLocator(dates),
         }
 
     def locator(self, selector):
@@ -101,11 +101,19 @@ class FakeEditorButtons:
 class FakeEditorPage:
     def __init__(self, buttons):
         self.buttons = FakeEditorButtons(buttons)
+        self.field = FakeHeadlineField("")
+        self.locator_selectors = []
 
-    def get_by_role(self, role, name):
+    def get_by_role(self, role, name=None):
+        if role == "dialog":
+            return FakeDialogs([])
         assert role == "button"
         assert name == "Edit key skills"
         return self.buttons
+
+    def locator(self, selector):
+        self.locator_selectors.append(selector)
+        return self.field
 
     def wait_for_timeout(self, timeout):
         pass
@@ -124,6 +132,113 @@ class FakeSuggestionField:
     def get_attribute(self, name):
         assert name == "aria-controls"
         return "skill-suggestions"
+
+
+class FakeHeadlineField:
+    def __init__(self, value):
+        self.value = value
+        self.filled = None
+
+    def count(self):
+        return 1
+
+    def wait_for(self, state, timeout):
+        assert state == "visible"
+
+    def input_value(self):
+        return self.value
+
+    def fill(self, value):
+        self.filled = value
+
+
+class FakeHeadlinePage:
+    def __init__(self, field):
+        self.field = field
+        self.selectors = []
+
+    def locator(self, selector):
+        self.selectors.append(selector)
+        return self.field
+
+
+class FakeSectionHeading:
+    first = None
+
+    def __init__(self, card):
+        self.first = self
+        self.card = card
+        self.xpath = None
+
+    def filter(self, has_text):
+        assert has_text == "Projects"
+        return self
+
+    def count(self):
+        return 1
+
+    def wait_for(self, state, timeout):
+        assert state == "visible"
+
+    def locator(self, selector):
+        self.xpath = selector
+        return self.card
+
+
+class FakeSectionPage:
+    def __init__(self, heading):
+        self.heading = heading
+        self.selector = None
+
+    def locator(self, selector):
+        self.selector = selector
+        return self.heading
+
+
+class FakeSectionCard:
+    def wait_for(self, state, timeout):
+        assert state == "visible"
+
+
+class FakeDialog:
+    def __init__(self):
+        self.visible = True
+
+    def is_visible(self):
+        return self.visible
+
+    def wait_for(self, state, timeout):
+        assert state in {"visible", "hidden"}
+        self.visible = state == "visible"
+
+
+class FakeDialogs:
+    def __init__(self, dialogs):
+        self.dialogs = dialogs
+
+    def count(self):
+        return len(self.dialogs)
+
+    def nth(self, index):
+        return self.dialogs[index]
+
+
+class FakeKeyboard:
+    def __init__(self):
+        self.pressed = []
+
+    def press(self, key):
+        self.pressed.append(key)
+
+
+class FakeDismissPage:
+    def __init__(self, dialogs):
+        self.dialogs = FakeDialogs(dialogs)
+        self.keyboard = FakeKeyboard()
+
+    def get_by_role(self, role):
+        assert role == "dialog"
+        return self.dialogs
 
 
 def test_naukri_skill_normalization_ignores_chip_remove_icon_and_spacing():
@@ -159,12 +274,66 @@ def test_naukri_editor_uses_the_single_visible_control():
     hidden = FakeEditorButton(False)
     visible = FakeEditorButton(True)
     browser = NaukriBrowser()
-    browser.page = FakeEditorPage([hidden, visible])
+    page = FakeEditorPage([hidden, visible])
+    browser.page = page
 
-    browser._open_naukri_editor("Edit key skills")
+    browser._open_naukri_editor(
+        "Edit key skills",
+        "#FIELD_PROFILE_KEY_SKILLS",
+    )
 
     assert not hidden.clicked
     assert visible.clicked
+    assert page.locator_selectors == [
+        "[role='dialog'] #FIELD_PROFILE_KEY_SKILLS"
+    ]
+
+
+def test_naukri_dismisses_open_modal_before_updating_another_section():
+    dialog = FakeDialog()
+    page = FakeDismissPage([dialog])
+    browser = NaukriBrowser()
+    browser.page = page
+
+    browser._dismiss_naukri_modal()
+
+    assert page.keyboard.pressed == ["Escape"]
+    assert not dialog.visible
+
+
+def test_naukri_headline_uses_current_profile_textarea():
+    field = FakeHeadlineField("Old headline")
+    page = FakeHeadlinePage(field)
+    browser = NaukriBrowser()
+    browser.page = page
+    browser._open_naukri_editor = lambda label, selector: None
+    saved_selectors = []
+    browser._save_naukri_editor = saved_selectors.append
+
+    assert browser._update_naukri_headline("New headline")
+
+    assert page.selectors == [
+        "[role='dialog'] #FIELD_GPT_TEXTAREA_EDIT"
+    ]
+    assert field.filled == "New headline"
+    assert saved_selectors == ["#FIELD_GPT_TEXTAREA_EDIT"]
+
+
+def test_naukri_section_card_uses_current_widget_markup():
+    card = FakeSectionCard()
+    heading = FakeSectionHeading(card)
+    page = FakeSectionPage(heading)
+    browser = NaukriBrowser()
+    browser.page = page
+
+    assert browser._naukri_section_card("Projects") is card
+
+    assert page.selector == (
+        "[class*='widgetHead'] [class*='widgetTitle']"
+    )
+    assert heading.xpath == (
+        "xpath=ancestor::div[contains(@class, 'card')][1]"
+    )
 
 
 def test_naukri_skill_search_types_a_prefix_to_open_suggestions():
@@ -232,6 +401,10 @@ def test_naukri_employment_matching_requires_the_same_company_and_start_date():
 def test_naukri_profile_update_respects_selected_sections(monkeypatch):
     class FakePage:
         url = "https://www.naukri.com/mnjuser/profile"
+
+        def get_by_role(self, role):
+            assert role == "dialog"
+            return FakeDialogs([])
 
         def goto(self, *args, **kwargs):
             pass

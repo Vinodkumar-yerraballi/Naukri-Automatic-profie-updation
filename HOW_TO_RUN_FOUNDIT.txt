@@ -15,16 +15,22 @@ available separately for Naukri (--search-naukri) and Instahyre
 see HOW_TO_RUN_PROFILE_TEXT.txt; the current Foundit editor automation does
 not update those fields from that proposal.
 
-Replace data\resume.pdf with your updated text-based PDF. To update Foundit
-only, without starting the Naukri job search, run:
+To update Foundit only, without starting the Naukri job search, run:
 
    .venv\Scripts\python.exe main.py --update-foundit-profile
+
+The command opens a PDF picker. Select an actual text-based PDF exported from
+your editor; a DOCX or text file renamed to .pdf is not a PDF. The selected
+file is used for parsing and upload for this run without changing the
+configured resume path.
 
 The command uploads a changed resume and uses the configured AI provider to
 extract resume-supported skills, employment, and projects. It adds missing
 entries, updates an existing project's description only if the reviewed
 resume proposal differs, and never deletes existing entries. It displays the
 proposal and changes supported fields only after you type `APPLY`. The
+comma-separated skill groups are expanded into individual skills, and only
+exact options offered by Foundit are added. The
 regular job-pipeline run
 can save a proposal but does not apply Foundit field edits. To force a fresh
 check on every enabled platform, including Naukri and Shine, even when the

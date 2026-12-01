@@ -36,9 +36,12 @@ python -m playwright install chromium\par
 \pard\li360\f1\fs20 .venv/Scripts/python.exe main.py --search-naukri\par
 \pard\li0\f0\fs22 Search Instahyre separately:\par
 \pard\li360\f1\fs20 .venv/Scripts/python.exe main.py --search-instahyre\par
+\pard\li0\f0\fs22 Search public Foundit job listings separately:\par
+\pard\li360\f1\fs20 .venv/Scripts/python.exe main.py --search-foundit\par
 \pard\li0\f0\fs22 Search Shine separately:\par
 \pard\li360\f1\fs20 .venv/Scripts/python.exe main.py --search-shine\par
-\pard\li0\f0\fs22 The project currently has job-search commands for Naukri, Instahyre, and Shine. Foundit, Indeed, Hirist, and Wellfound are used for resume uploads and supported profile operations; they are not job-search sources in this workflow.\par
+\pard\li0\f0\fs22 Foundit search uses public result pages only, checks up to three pages per role and location, and keeps India jobs matching configured locations. Posting-age precision depends on the Foundit page; access denials and verification challenges are not bypassed.\par
+\pard\li0\f0\fs22 Indeed, Hirist, and Wellfound are used for resume uploads and supported profile operations; they are not job-search sources in this workflow.\par
 \par
 \b\fs28 5. Create the Excel job tracker\par
 \b0\fs22 After running one or more searches, export the local jobs database:\par
