@@ -1,6 +1,18 @@
 from main import upload_resume_to_enabled_profiles
 
 
+def test_naukri_resume_upload_requires_an_active_browser_session():
+    failures = upload_resume_to_enabled_profiles(
+        "draft.docx",
+        {"update_resume": True},
+        {},
+    )
+
+    assert len(failures) == 1
+    assert "active Naukri browser session" in failures[0]
+    assert "--allow-resume-upload" in failures[0]
+
+
 def test_uploads_selected_resume_to_enabled_resume_profiles(
     tmp_path,
     monkeypatch,

@@ -141,10 +141,10 @@ def test_shine_search_only_creates_drafts_at_configured_match_threshold(
             return 75
 
         def get_naukri_profile_config(self):
-            return {}
+            return {"update_resume": True}
 
         def get_resume_platform_configs(self):
-            return {}
+            return {"foundit": {"update_resume": True}}
 
     class ProfileManager:
         def __init__(self, path):
@@ -235,6 +235,7 @@ def test_shine_search_only_creates_drafts_at_configured_match_threshold(
             return f"drafts/{job['title']}.docx"
 
     tailoring = Tailoring()
+    upload_calls = []
     monkeypatch.setattr(main, "ConfigManager", ConfigManager)
     monkeypatch.setattr(main, "ProfileManager", ProfileManager)
     monkeypatch.setattr(main, "JobEvaluator", lambda **kwargs: kwargs)
@@ -249,13 +250,17 @@ def test_shine_search_only_creates_drafts_at_configured_match_threshold(
     monkeypatch.setattr(
         main,
         "upload_resume_to_enabled_profiles",
-        lambda *args, **kwargs: [],
+        lambda *args, **kwargs: upload_calls.append((args, kwargs)) or [],
     )
 
     main.run_shine_search()
+    assert upload_calls == []
+
+    main.run_shine_search(allow_upload=True)
+    assert len(upload_calls) == 1
 
     output = capsys.readouterr().out
-    assert tailoring.drafts == ["Strong match"]
+    assert tailoring.drafts == ["Strong match", "Strong match"]
     assert "resume match score: 80.0%" in output
     assert "resume match score: 74.0%" in output
     assert "No applications were submitted." in output

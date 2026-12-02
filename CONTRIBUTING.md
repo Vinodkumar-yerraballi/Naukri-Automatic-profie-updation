@@ -1,90 +1,138 @@
-# Contributing to Naukri Resume Automation
+# Contributing
 
-Thank you for wanting to help! This project automates Naukri profile updates and job searching via Playwright. Below are the guidelines for contributing.
+Thank you for helping improve AI Job Search Assistant. Contributions that
+improve correctness, safety, documentation, accessibility, and tests are
+welcome.
 
-## Table of Contents
-1. [Code of Conduct](#code-of-conduct)
-2. [Project Structure](#project-structure)
-3. [Adding a New Platform Adapter](#adding-a-new-platform-adapter)
-4. [Running Tests](#running-tests)
-5. [Version & Release Process](#version--release-process)
+Before starting substantial work, search existing issues and open a focused
+issue to discuss the approach. Small documentation fixes and well-scoped bugs
+can be submitted directly. Read the [Code of Conduct](CODE_OF_CONDUCT.md) and
+the [repository audit](REPOSITORY_AUDIT.md) before changing behavior that
+touches browser sessions, profile updates, or application workflows.
 
----
+## Development setup
 
-## Code of Conduct
-Please be respectful when raising issues or submitting pull requests. This project aims to help job-seekers; hostile or unhelpful behavior will not be tolerated.
+The project requires Python 3.10 or newer and Git. CI currently runs on
+Python 3.11.
 
-## Project Structure
-```
-src/
-├── ingestion/       # Platform scrapers (Naukri, Shine, Foundit, etc.)
-├── matching/        # Scoring, freshness, education matching
-├── profile/         # Profile updaters per platform
-├── database/        # SQLite job repository
-├── pipelines/       # Daily scheduler, job pipeline
-└── utils/           # Shared helpers, logging
-scripts/           # CLI commands (export_jobs_excel, etc.)
-tests/             # pytest suite
-LICENSE
-README.md
-```
+Clone the repository and create an isolated environment:
 
-## Adding a New Platform Adapter
-To add support for a new job portal (e.g., LinkedIn, CoCubes):
-
-1. **Create a new file** in `src/ingestion/`, e.g. `linkedin_browser.py`.
-2. **Implement the minimal interface**:
-   - `class LinkedInBrowser:` with `start()`, `search_jobs(role, location)`, `close()`.
-   - The methods must mirror the existing Naukri/Shine APIs so the main pipeline (`main.py`) can call them identically.
-3. **Register the adapter** in `src/ingestion/__init__.py`:
-   ```python
-   ADAPTERS = {
-       "naukri": NaukriBrowser,
-       "shine": ShineJobSearch,
-       "foundit": FounditBrowser,  # if you add one
-       "linkedin": LinkedInBrowser,
-   }
-   ```
-4. **Update `main.py`** if you add new CLI flags (e.g., `--search-linkedin`).
-5. **Add tests** in `tests/` following the existing patterns.
-
-**Key selectors to discover** (capture DOM snapshots with your browser):
-- Profile page URL
-- Resume upload control selector
-- Keyword/skill input selector
-- Employment/project section navigators
-- Save/submit button selectors
-
-*Tip: Run `python -c "from src.ingestion.naukri_browser import NaukriBrowser; ..."` and inspect the live DOM with F12. Screenshots are welcome in the PR.*
-
-## Running Tests
-```bash
-cd C:\Users\vinod\OneDrive\Desktop\Naukri-Automatic-profie-updation
-.\.venv\Scripts\python.exe -m pytest -q tests/
-```
-Run the suite locally before submitting a pull request:
+**Windows PowerShell**
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests
+git clone https://github.com/Vinodkumar-yerraballi/Naukri-Automatic-profie-updation.git
+cd Naukri-Automatic-profie-updation
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt pytest
 ```
 
-New tests should cover the adapter or behavior's happy path and at least one
-failure path. Do not use live accounts, personal resumes, API keys, or real
-browser sessions in automated tests.
+**macOS or Linux**
 
-## Version & Release Process
-1. Bump the version in `config/config.yaml` (or add a `__version__.py` at repo root).
-2. Tag the commit: `git tag v1.0.0 && git push origin v1.0.0`.
-3. Draft a GitHub Release with the changelog.
-4. Update the GitHub Actions workflow (`.github/workflows/daily-tests.yml`) if you added new test modules.
+```sh
+git clone https://github.com/Vinodkumar-yerraballi/Naukri-Automatic-profie-updation.git
+cd Naukri-Automatic-profie-updation
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt pytest
+```
 
----
+Install the Playwright browser only when you need browser-backed workflows:
 
-## Need Help?
-- Open a discussion on GitHub instead of an issue for "I'm stuck on X."
-- Ask in the `#job-automation` channel (or similar) if you have broader questions.
-- If you're adding a platform, start by forking the repo, adding your adapter, and submitting a PR. The maintainer will review the selectors and tests.
+```sh
+python -m playwright install chromium
+```
 
----
+The automated tests should not require a live account, real resume, API key,
+or authenticated browser profile. For a local CLI session, run
+`python main.py --setup` to create missing configuration files; review them
+before running searches. Keep candidate details, credentials, generated
+resumes, databases, and browser state out of commits.
 
-**Happy hunting!** 🚀
+## Tests
+
+Run the complete test suite from the repository root:
+
+```sh
+python -m pytest -q
+```
+
+For a focused change, run the relevant tests first, for example:
+
+```sh
+python -m pytest -q tests/test_dashboard_data.py tests/test_dashboard_app.py
+```
+
+Pull requests should include the exact validation command and its result.
+If a test cannot be run, explain why rather than implying it passed.
+
+## Code and documentation style
+
+- Follow the surrounding code's naming, formatting, and error-handling
+  patterns. Use four-space indentation in Python.
+- Keep changes focused. Prefer existing helpers and types over duplicate
+  implementations.
+- Add or update tests for behavior changes; keep automated tests deterministic
+  and independent of external job sites.
+- Update user-facing documentation when a command, configuration option, or
+  workflow changes.
+- Do not add credentials, personal information, browser sessions, or private
+  job-search data to examples, tests, logs, or screenshots.
+
+There is no repository-wide formatter or linter configured at present. The
+test suite and review checklist are the required local checks.
+
+## Branch names
+
+Use a short, descriptive prefix and kebab-case name:
+
+- `feat/<name>` for features
+- `fix/<name>` for bug fixes
+- `docs/<name>` for documentation
+- `test/<name>` for tests
+- `chore/<name>` for maintenance
+
+## Issues and beginner-friendly work
+
+Use the bug-report form for reproducible failures and the feature-request form
+for proposed behavior. For setup questions, use the support guidance rather
+than filing a bug without reproduction steps.
+
+Maintainers should use these labels where applicable:
+
+| Label | Use |
+| --- | --- |
+| `bug` | Verified incorrect behavior |
+| `enhancement` | A scoped feature or improvement |
+| `documentation` | Guides, examples, or clarity |
+| `testing` | Test coverage or test infrastructure |
+| `good first issue` | Small, bounded task with acceptance criteria |
+| `help wanted` | A task where maintainer assistance is welcome |
+
+Pair `good first issue` or `help wanted` with a type label. The `testing`
+label may need to be created in the repository's **Issues → Labels** settings.
+Suggested starter tasks are listed in [ROADMAP.md](ROADMAP.md); they are
+proposals, not published GitHub issues until a maintainer opens them.
+
+## Pull requests
+
+1. Keep each pull request focused and describe the user or developer problem.
+2. Link the related issue when one exists; call out intentional behavior
+   changes and any limitations.
+3. Add or update focused tests and run the complete suite when feasible.
+4. Include validation commands and actual results in the pull-request
+   template.
+5. Update relevant documentation and check that examples contain no private
+   data or credentials.
+6. Confirm changes do not bypass site terms, robots rules, rate limits,
+   authentication, CAPTCHAs, or other access controls. Never make applications,
+   uploads, or profile changes automatic without explicit user approval.
+
+## GitHub Discussions
+
+Discussions are currently disabled for this repository. A repository
+administrator can enable them under **Settings → General → Features →
+Discussions**, then choose **Set up discussions** and add suitable categories
+such as Q&A and Ideas. Until then, use [SUPPORT.md](SUPPORT.md) and the
+appropriate issue form.

@@ -16,7 +16,7 @@ from src.ingestion.company_careers import CompanyCareersScraper
 from src.matching.job_evaluator import JobEvaluator
 from src.matching.location_matcher import LocationMatcher
 from src.profile.profile_updater import ProfileManager
-from scripts.company_careers_report import export_company_careers_report
+from src.reporting import export_company_careers_report
 
 
 WORKBOOK = Path("data/reports/company_careers_jobs.xlsx")

@@ -5,3 +5,5 @@ pypdf
 python-docx
 tzdata
 openpyxl
+streamlit>=1.50,<2
+pandas>=2.0,<3

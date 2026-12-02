@@ -21,7 +21,7 @@ session is in data\naukri_browser_profile; keep that directory private.
 To upload a resume and update resume-supported profile fields without
 starting the job search, run:
 
-   .venv\Scripts\python.exe main.py --update-naukri-profile
+   .venv\Scripts\python.exe main.py --update-naukri-profile --allow-resume-upload
 
 The command opens a file picker. Select an actual text-based PDF exported
 from your editor; a DOCX or text file renamed to .pdf is not a PDF. The
@@ -36,7 +36,7 @@ employment. Projects are not selected. Profile-field updates are tracked in
 data\naukri_profile_update.json after approval. To force a fresh profile-field
 check on every enabled platform, including Naukri, run:
 
-   .venv\Scripts\python.exe main.py --update-all-profiles
+   .venv\Scripts\python.exe main.py --update-all-profiles --allow-resume-upload
 
 The all-platform command opens one PDF picker and reuses the selected resume
 for every enabled platform.
@@ -60,9 +60,9 @@ The current Naukri updater does not edit the About/profile-summary section.
 Review the headline, skills, and employment history on Naukri after the
 command.
 
-The normal command `python main.py` can upload a changed source resume and
-save a profile-field proposal, but does not apply profile-field edits without
-confirmation. It then continues with the Naukri job search. The daily
+The normal command `python main.py` does not upload resumes unless you add
+`--allow-resume-upload`. Profile-field edits still require confirmation.
+It then continues with the Naukri job search. The daily
 job-search scheduler command is:
 
    .venv\Scripts\python.exe main.py --schedule
@@ -70,10 +70,11 @@ job-search scheduler command is:
 To update Naukri and every other enabled platform once without starting the
 job search, run:
 
-   .venv\Scripts\python.exe main.py --update-all-profiles
+   .venv\Scripts\python.exe main.py --update-all-profiles --allow-resume-upload
 
-The `--update-all-profiles` command is interactive and asks you to type
-`APPLY` for supported field edits; do not schedule it unattended. For daily
+The `--update-all-profiles --allow-resume-upload` command is interactive and
+asks you to type `APPLY` for supported field edits; do not schedule it
+unattended. For daily
 headline/About proposals, use the Task Scheduler steps in
 HOW_TO_RUN_PROFILE_TEXT.txt. Those files are proposals and are not posted
 automatically.

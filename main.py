@@ -1,10 +1,14 @@
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
+import logging
 import re
+import sys
+import time
 from datetime import date, datetime
 from pathlib import Path
+
+import yaml
 
 from playwright.sync_api import Error as PlaywrightError
 
@@ -16,7 +20,12 @@ from src.ingestion.linkedin_job_assistant import (
     validate_linkedin_job_url,
 )
 from src.ingestion.shine_job_search import ShineJobSearch
-from src.ingestion.company_careers import CompanyCareersScraper
+from src.ingestion.company_careers import (
+    CompanyCareersScraper,
+    matches_country,
+    matches_search_keywords,
+    score_passes_threshold,
+)
 from src.ingestion.job_collector import JobCollector
 from src.matching.job_evaluator import JobEvaluator
 from src.extraction.jd_extractor import JDExtractor
@@ -44,7 +53,7 @@ from src.matching.freshness_matcher import FreshnessMatcher
 from src.matching.location_matcher import LocationMatcher
 from scripts.daily_job_report import write_headless_review_report
 from scripts.export_jobs_excel import export_jobs
-from scripts.company_careers_report import export_company_careers_report
+from src.reporting import export_company_careers_report
 
 
 def _select_search_queries(
@@ -238,8 +247,27 @@ def run_linkedin_job_import() -> None:
     print(f"Excel tracker: {export_jobs()}")
 
 
+def _configure_company_careers_logger(log_path):
+    log_path = Path(log_path)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    logger = logging.getLogger("company_careers")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    if not any(
+        getattr(handler, "baseFilename", None)
+        == str(log_path.resolve())
+        for handler in logger.handlers
+    ):
+        handler = logging.FileHandler(log_path, encoding="utf-8")
+        handler.setFormatter(logging.Formatter(
+            "%(asctime)s %(levelname)s %(message)s"
+        ))
+        logger.addHandler(handler)
+    return logger
+
+
 def run_company_careers_search() -> None:
-    """Search configured public company career pages and export scored jobs."""
+    """Search configured public career pages and export scored postings."""
     config_path = Path("config/company_careers.json")
     try:
         careers_config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -247,38 +275,67 @@ def run_company_careers_search() -> None:
         raise RuntimeError(
             f"Could not load company careers configuration: {config_path}"
         ) from error
-
     if not isinstance(careers_config, dict):
         raise ValueError(
             "The company careers configuration must contain a JSON object."
         )
+
     settings = careers_config.get("settings", {})
+    companies = careers_config.get("companies", [])
     if not isinstance(settings, dict):
-        raise ValueError(
-            "The settings property in config/company_careers.json "
-            "must be an object."
-        )
+        raise ValueError("The company careers settings must be an object.")
+    if not isinstance(companies, list) or any(
+        not isinstance(company, dict) for company in companies
+    ):
+        raise ValueError("The companies setting must be a list of objects.")
+    if not isinstance(settings.get("enabled", True), bool):
+        raise ValueError("settings.enabled must be true or false.")
     if not settings.get("enabled", True):
         raise RuntimeError(
             "Company careers search is disabled in config/company_careers.json."
         )
-    companies = careers_config.get("companies", [])
-    if not isinstance(companies, list):
+    if not isinstance(settings.get("javascript_fallback", True), bool):
+        raise ValueError("javascript_fallback must be true or false.")
+    if any(
+        not isinstance(company.get("enabled", True), bool)
+        for company in companies
+    ):
+        raise ValueError("Each companies[].enabled value must be true or false.")
+
+    try:
+        minimum_score = float(settings.get("minimum_match_score", 70))
+        request_delay = float(settings.get("request_delay_seconds", 3))
+        max_pages = int(settings.get("max_pages_per_company", 10))
+        max_jobs = int(settings.get("max_jobs_per_company", 50))
+        timeout = int(settings.get("timeout_seconds", 20))
+    except (TypeError, ValueError) as error:
         raise ValueError(
-            "The companies property in config/company_careers.json "
-            "must be a list."
-        )
-    if any(not isinstance(company, dict) for company in companies):
+            "Company careers score, delay, page/job limits, and timeout "
+            "must be numeric."
+        ) from error
+    if not 0 <= minimum_score <= 100:
+        raise ValueError("minimum_match_score must be from 0 to 100.")
+    if request_delay < 0:
+        raise ValueError("request_delay_seconds cannot be negative.")
+    if min(max_pages, max_jobs, timeout) < 1:
         raise ValueError(
-            "Each item in the companies list must be a JSON object."
+            "max_pages_per_company, max_jobs_per_company, and timeout_seconds "
+            "must be positive."
         )
+    include_equal_score = settings.get("include_equal_score", False)
+    if not isinstance(include_equal_score, bool):
+        raise ValueError("include_equal_score must be true or false.")
+
+    logger = _configure_company_careers_logger(
+        settings.get("log_path", "data/company_careers.log")
+    )
     enabled_companies = [
         company for company in companies
-        if isinstance(company, dict) and company.get("enabled", True)
+        if company.get("enabled", True)
     ]
     if not enabled_companies:
         raise RuntimeError(
-            "Add at least one company and careers_url to "
+            "Add an enabled company and careers_url to "
             "config/company_careers.json, then rerun this command."
         )
 
@@ -295,217 +352,339 @@ def run_company_careers_search() -> None:
         candidate_max_experience=experience_config.get("maximum", 2),
         candidate_education=profile_manager.get_education(),
     )
-    try:
-        minimum_score = float(settings.get("minimum_match_score", 70))
-    except (TypeError, ValueError) as error:
-        raise ValueError(
-            "minimum_match_score must be a number from 0 to 100."
-        ) from error
-    if not 0 <= minimum_score <= 100:
-        raise ValueError("minimum_match_score must be a number from 0 to 100.")
+
+    repository = JobRepository()
     seed_jobs_by_company = {}
     seed_jobs_file = settings.get("seed_jobs_file")
     if seed_jobs_file:
         seed_path = Path(seed_jobs_file)
         try:
             seed_rows = json.loads(seed_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            raise RuntimeError(
-                f"Could not load seed job data: {seed_path}"
-            ) from error
-        if not isinstance(seed_rows, list):
-            raise ValueError(f"Seed job data must be a JSON list: {seed_path}")
+            if not isinstance(seed_rows, list):
+                raise ValueError("Seed job data must be a JSON list.")
+        except (OSError, json.JSONDecodeError, ValueError) as error:
+            logger.warning(
+                "Could not load optional seed job file %s: %s. "
+                "Configured careers pages will still be crawled.",
+                seed_path,
+                error,
+            )
+            seed_rows = []
         for seed in seed_rows:
             if not isinstance(seed, dict):
-                raise ValueError(
-                    f"Every seed job must be a JSON object: {seed_path}"
+                logger.warning(
+                    "Ignoring a non-object record in seed job file %s.",
+                    seed_path,
                 )
+                continue
             company_key = str(seed.get("company", "")).strip().casefold()
             if company_key:
                 seed_jobs_by_company.setdefault(company_key, []).append(seed)
-        print(
-            f"Loaded {len(seed_rows)} job records from {seed_path}; "
-            "reading their public job-detail URLs."
-        )
 
+    scraper = CompanyCareersScraper(
+        request_delay_seconds=request_delay,
+        max_pages_per_company=max_pages,
+        max_jobs_per_company=max_jobs,
+        timeout_seconds=timeout,
+        enable_playwright=settings.get("javascript_fallback", True),
+    )
     scraped_at = datetime.now().astimezone().isoformat(timespec="seconds")
-    valid_companies = []
+    all_jobs_by_url = {}
     company_results = []
-    for company_config in enabled_companies:
-        company_name = str(company_config.get("company", "")).strip()
-        careers_url = str(company_config.get("careers_url", "")).strip()
-        if not company_name or not careers_url:
-            company_results.append({
-                "company": company_name or "Unspecified company",
-                "careers_url": careers_url,
-                "status": "Failed",
-                "details": "Both company and careers_url are required.",
-            })
-            print(
-                f"Skipping invalid company entry: {company_name or careers_url}"
-            )
-            continue
-        valid_companies.append(company_config)
+    job_errors = []
+    page_checks = []
 
-    def process_company(company_config):
-        company_name = str(company_config["company"]).strip()
-        careers_url = str(company_config["careers_url"]).strip()
-        scraper = CompanyCareersScraper(
-            request_delay_seconds=settings.get("request_delay_seconds", 2),
-            max_pages_per_company=settings.get("max_pages_per_company", 10),
-            max_jobs_per_company=settings.get("max_jobs_per_company", 50),
-        )
-        seed_rows = seed_jobs_by_company.get(company_name.casefold(), [])
-        if seed_rows:
-            scraped_jobs, pages_visited, errors = scraper.scrape_job_urls(
-                company_name,
-                seed_rows,
-            )
-        else:
-            scraped_jobs, pages_visited = scraper.scrape_company(
+    try:
+        for company_config in enabled_companies:
+            company_name = str(company_config.get("company") or "").strip()
+            careers_url = str(company_config.get("careers_url") or "").strip()
+            keywords = company_config.get("search_keywords", [])
+            country = str(company_config.get("country") or "").strip()
+            if (
+                not company_name
+                or not careers_url
+                or not isinstance(keywords, list)
+                or any(not isinstance(keyword, str) for keyword in keywords)
+            ):
+                message = (
+                    "Each enabled company needs a name, careers_url, and "
+                    "a list of string search_keywords."
+                )
+                logger.error("%s: %s", company_name or careers_url, message)
+                company_results.append({
+                    "company": company_name or "Unspecified company",
+                    "careers_url": careers_url,
+                    "country": country,
+                    "status": "Failed",
+                    "details": message,
+                    "checked_at": scraped_at,
+                })
+                continue
+
+            logger.info(
+                "Starting careers crawl for %s (%s).",
                 company_name,
                 careers_url,
             )
-            errors = []
-
-        company_jobs = []
-        locations_excluded = 0
-        for scraped_job in scraped_jobs:
-            description = scraped_job.get("description", "")
-            extracted = JDExtractor(description).extract_all()
-            job = {
-                **extracted,
-                **scraped_job,
-                "skills": list(dict.fromkeys(
-                    extracted.get("skills", [])
-                    + scraped_job.get("skills", [])
-                )),
-            }
-            if str(job.get("experience") or "").strip().casefold() in {
-                "",
-                "none",
-                "not specified",
-                "unknown",
-                "n/a",
-            }:
-                job["experience"] = extracted.get(
-                    "experience",
-                    "Not specified",
-                )
-            posted = str(job.get("posted", "") or "")
+            company_jobs_by_url = {}
+            company_errors = []
+            company_page_checks = []
+            pages_visited = 0
             try:
-                posted_date = date.fromisoformat(posted[:10])
-                age_days = max(0, (date.today() - posted_date).days)
-                job["posted"] = "today" if age_days == 0 else (
-                    f"{age_days} days"
+                page_jobs, pages_visited = scraper.scrape_company(
+                    company_name,
+                    careers_url,
                 )
-            except ValueError:
-                pass
-            evaluation = evaluator.evaluate(job)
-            skill_match = evaluation["skill_match"]
-            location_match = evaluation["location_match"]
-            if (
-                not location_match["match"]
-                or not LocationMatcher.is_india_location(
-                    job.get("location", "")
+                company_page_checks.extend(scraper.page_checks)
+                for job in page_jobs:
+                    company_jobs_by_url[job["job_url"]] = job
+            except Exception as error:
+                company_errors.append({
+                    "company": company_name,
+                    "job_url": careers_url,
+                    "error": f"{type(error).__name__}: {error}",
+                })
+                logger.exception(
+                    "Careers-page crawl failed for %s.", company_name
                 )
-            ):
-                locations_excluded += 1
-                continue
-            job.update({
-                "match_score": evaluation["final_score"],
-                "matched_location": location_match["matched_location"],
-                "matching_skills": skill_match["matched_skills"],
-                "missing_skills": skill_match["missing_skills"],
-                "scraped_at": scraped_at,
-            })
-            company_jobs.append(job)
 
-        details = ""
-        if errors:
-            details = (
-                f"{len(errors)} job URL(s) could not be read; see "
-                "Scrape Errors."
-            )
-        elif locations_excluded:
-            details = (
-                f"Excluded {locations_excluded} posting(s) outside the "
-                "configured preferred locations."
-            )
-        elif not company_jobs:
-            details = (
-                "No job postings were extracted. JavaScript-only pages may "
-                "need a site-specific adapter."
-            )
-        status = (
-            "Partial"
-            if errors and company_jobs
-            else "Failed"
-            if errors
-            else "Complete"
-        )
-        return {
-            "jobs": company_jobs,
-            "errors": errors,
-            "result": {
+            seed_rows = seed_jobs_by_company.get(
+                company_name.casefold(),
+                [],
+            )[:max_jobs]
+            if seed_rows:
+                try:
+                    seeded_jobs, seed_pages, seed_errors = (
+                        scraper.scrape_job_urls(company_name, seed_rows)
+                    )
+                    pages_visited += seed_pages
+                    company_page_checks.extend(scraper.page_checks)
+                    company_errors.extend(seed_errors)
+                    for job in seeded_jobs:
+                        company_jobs_by_url.setdefault(job["job_url"], job)
+                except Exception as error:
+                    company_errors.append({
+                        "company": company_name,
+                        "job_url": careers_url,
+                        "error": f"{type(error).__name__}: {error}",
+                    })
+                    logger.exception(
+                        "Seed job processing failed for %s.", company_name
+                    )
+
+            company_jobs = []
+            location_excluded = 0
+            keyword_excluded = 0
+            for scraped_job in company_jobs_by_url.values():
+                if not matches_search_keywords(scraped_job, keywords):
+                    keyword_excluded += 1
+                    continue
+                description = scraped_job.get("description", "")
+                extracted = JDExtractor(description).extract_all()
+                job = {
+                    **extracted,
+                    **scraped_job,
+                    "skills": list(dict.fromkeys(
+                        extracted.get("skills", [])
+                        + scraped_job.get("skills", [])
+                    )),
+                }
+                if str(job.get("experience") or "").strip().casefold() in {
+                    "",
+                    "none",
+                    "not specified",
+                    "unknown",
+                    "n/a",
+                }:
+                    job["experience"] = extracted.get(
+                        "experience",
+                        "Not specified",
+                    )
+                evaluation = evaluator.evaluate(job)
+                skill_match = evaluation["skill_match"]
+                location_match = evaluation["location_match"]
+                role_match = evaluation["role_match"]
+                experience_match = evaluation["experience_match"]
+                education_match = evaluation["education_match"]
+                if country:
+                    location_is_relevant = matches_country(
+                        job.get("location"),
+                        country,
+                    )
+                else:
+                    location_is_relevant = (
+                        location_match["match"]
+                        and LocationMatcher.is_india_location(
+                            job.get("location", "")
+                        )
+                    )
+                if not location_is_relevant:
+                    location_excluded += 1
+                    continue
+                job.update({
+                    "match_score": evaluation["final_score"],
+                    "score_category": evaluation["score_category"],
+                    "role_match": role_match["match"],
+                    "matched_target_role": role_match["matched_role"],
+                    "experience_match": experience_match["match"],
+                    "location_preference_match": location_match["match"],
+                    "matched_location_preference": (
+                        location_match["matched_location"]
+                    ),
+                    "education_match": education_match["match"],
+                    "education_match_score": education_match["score"],
+                    "matched_education": (
+                        education_match["matched_qualifications"]
+                    ),
+                    "required_education": (
+                        education_match["job_requirements"]
+                    ),
+                    "freshness_score": evaluation["freshness_score"],
+                    "score_breakdown": evaluation["score_breakdown"],
+                    "matching_reasons": evaluation["matching_reasons"],
+                    "matched_location": (
+                        location_match["matched_location"]
+                        or country
+                    ),
+                    "matching_skills": skill_match["matched_skills"],
+                    "missing_skills": skill_match["missing_skills"],
+                    "scraped_at": scraped_at,
+                    "checked_at": scraped_job.get("checked_at", scraped_at),
+                })
+                try:
+                    job["source"] = "Company Careers"
+                    if repository.job_exists(job["job_url"]):
+                        repository.update_job(job)
+                    else:
+                        repository.add_job(job)
+                except Exception as error:
+                    company_errors.append({
+                        "company": company_name,
+                        "job_url": job["job_url"],
+                        "error": (
+                            "Could not store discovered job locally: "
+                            f"{type(error).__name__}: {error}"
+                        ),
+                    })
+                    logger.exception(
+                        "Could not store company-careers job %s locally.",
+                        job["job_url"],
+                    )
+                company_jobs.append(job)
+                all_jobs_by_url.setdefault(job["job_url"], job)
+
+            for check in company_page_checks:
+                page_checks.append(check)
+                if check["status"] == "Failed":
+                    company_errors.append({
+                        "company": company_name,
+                        "job_url": check["url"],
+                        "error": check["error"],
+                        "checked_at": check["checked_at"],
+                    })
+            unique_errors = []
+            seen_errors = set()
+            for error in company_errors:
+                error_key = (
+                    error.get("company"),
+                    error.get("job_url"),
+                    error.get("error"),
+                )
+                if error_key not in seen_errors:
+                    seen_errors.add(error_key)
+                    unique_errors.append(error)
+            company_errors = unique_errors
+            job_errors.extend(company_errors)
+
+            if company_errors:
+                status = "Partial" if company_jobs else "Failed"
+            elif not company_jobs and keyword_excluded:
+                status = "No keyword matches"
+            elif not company_jobs and location_excluded:
+                status = "No location matches"
+            elif not company_jobs:
+                status = "No jobs found"
+            else:
+                status = "Complete"
+            detail_parts = []
+            if company_errors:
+                detail_parts.append(
+                    f"{len(company_errors)} page or job error(s); see "
+                    "Scrape Errors."
+                )
+            if keyword_excluded:
+                detail_parts.append(
+                    f"{keyword_excluded} posting(s) did not match the "
+                    "configured search keywords."
+                )
+            if location_excluded:
+                detail_parts.append(
+                    f"Excluded {location_excluded} posting(s) outside the "
+                    "configured country or preferred locations."
+                )
+            details = " ".join(detail_parts)
+
+            company_result = {
                 "company": company_name,
                 "careers_url": careers_url,
+                "country": country,
                 "status": status,
                 "pages_visited": pages_visited,
-                "jobs_found": len(scraped_jobs),
+                "jobs_found": len(company_jobs_by_url),
                 "preferred_location_jobs": len(company_jobs),
                 "matched_jobs": sum(
-                    job["match_score"] > minimum_score
+                    score_passes_threshold(
+                        job.get("match_score"),
+                        minimum_score,
+                        include_equal_score,
+                    )
                     for job in company_jobs
                 ),
+                "checked_at": (
+                    company_page_checks[-1]["checked_at"]
+                    if company_page_checks
+                    else scraped_at
+                ),
+                "ats_platforms": ", ".join(sorted({
+                    str(job.get("ats_platform") or "Company careers page")
+                    for job in company_jobs_by_url.values()
+                } | {
+                    str(check.get("ats_platform") or "")
+                    for check in company_page_checks
+                    if check.get("ats_platform")
+                })),
                 "details": details,
-            },
-        }
-
-    all_jobs = []
-    job_errors = []
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        futures = {
-            executor.submit(process_company, company_config): company_config
-            for company_config in valid_companies
-        }
-        for future in as_completed(futures):
-            company_config = futures[future]
-            try:
-                result = future.result()
-            except (RuntimeError, ValueError, TypeError) as error:
-                result = {
-                    "jobs": [],
-                    "errors": [],
-                    "result": {
-                        "company": company_config.get("company", ""),
-                        "careers_url": company_config.get(
-                            "careers_url",
-                            "",
-                        ),
-                        "status": "Failed",
-                        "details": f"{type(error).__name__}: {error}",
-                    },
-                }
-            all_jobs.extend(result["jobs"])
-            job_errors.extend(result["errors"])
-            company_results.append(result["result"])
-            print(
-                f"{result['result']['company']}: "
-                f"{result['result']['jobs_found']} jobs extracted, "
-                f"{result['result']['matched_jobs']} above threshold; "
-                f"{result['result']['status']}."
+            }
+            company_results.append(company_result)
+            logger.info(
+                "%s complete: %s checked page(s), %s job(s), %s relevant, "
+                "%s status.",
+                company_name,
+                pages_visited,
+                len(company_jobs_by_url),
+                len(company_jobs),
+                status,
             )
+            print(
+                f"{company_name}: {len(company_jobs_by_url)} jobs discovered, "
+                f"{company_result['matched_jobs']} "
+                f"{'at/above' if include_equal_score else 'above'} "
+                f"threshold, {status}."
+            )
+    finally:
+        scraper.close()
 
     output_path = export_company_careers_report(
-        all_jobs,
+        list(all_jobs_by_url.values()),
         company_results,
         minimum_score=minimum_score,
+        include_equal_score=include_equal_score,
         output_path=settings.get(
             "output_path",
             "data/reports/company_careers_jobs.xlsx",
         ),
         job_errors=job_errors,
+        page_checks=page_checks,
     )
     print(f"Review the separate company careers workbook: {output_path}")
 
@@ -662,7 +841,7 @@ def _record_profile_proposal_applied(
     ResumeProfileProposal.save(proposal, proposal_path)
 
 
-def run_instahyre_search() -> None:
+def run_instahyre_search(headless: bool = False) -> None:
     """Search Instahyre listings and place matches in the local review queue."""
     config_manager = ConfigManager()
     search_config = config_manager.get_job_search_config()
@@ -713,7 +892,7 @@ def run_instahyre_search() -> None:
         repository=repository,
         allow_unknown_experience=True,
     )
-    browser = InstahyreBrowser(headless=False)
+    browser = InstahyreBrowser(headless=headless)
     jobs_by_url = {}
 
     try:
@@ -769,7 +948,7 @@ def run_instahyre_search() -> None:
         browser.close()
 
 
-def run_foundit_search() -> None:
+def run_foundit_search(headless: bool = False) -> None:
     """Search public Foundit listings and store preferred-location matches."""
     config_manager = ConfigManager()
     search_config = config_manager.get_job_search_config()
@@ -824,7 +1003,7 @@ def run_foundit_search() -> None:
         repository=repository,
         allow_unknown_experience=True,
     )
-    browser = FounditJobSearch(headless=False)
+    browser = FounditJobSearch(headless=headless)
 
     try:
         browser.start()
@@ -898,7 +1077,10 @@ def run_foundit_search() -> None:
         browser.close()
 
 
-def run_shine_search() -> None:
+def run_shine_search(
+    headless: bool = False,
+    allow_upload: bool = False,
+) -> None:
     """Search fresh Shine listings, score them, and draft only eligible JDs."""
     config_manager = ConfigManager()
     search_config = config_manager.get_job_search_config()
@@ -948,7 +1130,7 @@ def run_shine_search() -> None:
         repository=repository,
         allow_unknown_experience=True,
     )
-    browser = ShineJobSearch(headless=False)
+    browser = ShineJobSearch(headless=headless)
     tailoring_config = config_manager.get_resume_tailoring_config()
     resume_tailoring = ResumeTailoringService.from_config(tailoring_config)
     minimum_score = config_manager.get_minimum_score()
@@ -1027,7 +1209,7 @@ def run_shine_search() -> None:
 
         # Auto-upload the best-matching tailored resume to enabled profiles
         # so the freshest, highest-scoring job's resume is pushed out.
-        if best_resume_draft:
+        if best_resume_draft and allow_upload:
             print(
                 f"\nUploading the best-matching tailored resume "
                 f"(match score: {best_resume_score:.1f}%) to enabled "
@@ -1052,6 +1234,361 @@ def run_shine_search() -> None:
         )
     finally:
         browser.close()
+
+
+RUN_ALL_SOURCES = (
+    "naukri",
+    "instahyre",
+    "foundit",
+    "shine",
+    "company_careers",
+)
+
+
+def _write_config_if_missing(path: Path, content: str) -> bool:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("x", encoding="utf-8") as file:
+            file.write(content)
+    except FileExistsError:
+        print(f"Preserving existing configuration: {path}")
+        return False
+    print(f"Created configuration: {path}")
+    return True
+
+
+def run_setup(config_dir: Path | str = Path("config")) -> None:
+    """Create missing first-run configuration without overwriting user files."""
+    config_dir = Path(config_dir)
+    profile_path = config_dir / "profile.yaml"
+    preferences_path = config_dir / "job_preferences.yaml"
+    sources_path = config_dir / "job_sources.json"
+    careers_path = config_dir / "company_careers.json"
+
+    if not profile_path.exists():
+        name = input("Your name (optional): ").strip()
+        roles_input = input(
+            "Target roles, comma-separated "
+            "[Data Analyst, Data Scientist]: "
+        ).strip()
+        skills_input = input(
+            "Your skills, comma-separated (optional): "
+        ).strip()
+        education_input = input(
+            "Your education, comma-separated (optional): "
+        ).strip()
+        profile = {
+            "candidate": {"name": name or "Job seeker"},
+            "education": [
+                value.strip()
+                for value in education_input.split(",")
+                if value.strip()
+            ],
+            "target_roles": [
+                value.strip()
+                for value in (
+                    roles_input or "Data Analyst, Data Scientist"
+                ).split(",")
+                if value.strip()
+            ],
+            "skills": {
+                "technical": [
+                    value.strip()
+                    for value in skills_input.split(",")
+                    if value.strip()
+                ]
+            },
+        }
+        _write_config_if_missing(
+            profile_path,
+            yaml.safe_dump(profile, sort_keys=False, allow_unicode=True),
+        )
+    else:
+        print(f"Preserving existing configuration: {profile_path}")
+
+    if not preferences_path.exists():
+        locations_input = input(
+            "Preferred locations, comma-separated [Remote, Bangalore]: "
+        ).strip()
+        preferences = {
+            "job_search": {
+                "roles": ["Data Analyst", "Data Scientist"],
+                "locations": [
+                    value.strip()
+                    for value in (
+                        locations_input or "Remote, Bangalore"
+                    ).split(",")
+                    if value.strip()
+                ],
+                "work_modes": ["Remote", "Hybrid"],
+                "experience": {"minimum": 0, "maximum": 2},
+                "max_searches_per_run": 8,
+                "posted_within_hours": 24,
+                "max_jobs_per_run": 30,
+            },
+            "matching": {
+                "minimum_score": 75,
+                "role_weight": 25,
+                "skill_weight": 30,
+                "experience_weight": 20,
+                "location_weight": 10,
+                "education_weight": 5,
+                "freshness_weight": 5,
+                "salary_weight": 5,
+            },
+            "application": {"mode": "review", "auto_apply": False},
+            "resume_tailoring": {
+                "enabled": False,
+                "allow_cloud_data_sharing": False,
+                "upload_best_draft_to_profiles": False,
+                "resume_path": "data/resume.pdf",
+                "output_directory": "data/processed/resumes",
+            },
+        }
+        _write_config_if_missing(
+            preferences_path,
+            yaml.safe_dump(preferences, sort_keys=False, allow_unicode=True),
+        )
+    else:
+        print(f"Preserving existing configuration: {preferences_path}")
+
+    source_defaults = {
+        "naukri": True,
+        "instahyre": True,
+        "foundit": True,
+        "shine": True,
+        "company_careers": False,
+    }
+    source_content = json.dumps(
+        {
+            "sources": source_defaults,
+            "notes": (
+                "Set a source to false to disable it. Company careers "
+                "requires enabled companies in company_careers.json."
+            ),
+        },
+        indent=2,
+    ) + "\n"
+    _write_config_if_missing(sources_path, source_content)
+
+    careers_content = json.dumps(
+        {
+            "settings": {
+                "enabled": True,
+                "minimum_match_score": 70,
+                "include_equal_score": False,
+                "request_delay_seconds": 3,
+                "javascript_fallback": True,
+            },
+            "companies": [],
+        },
+        indent=2,
+    ) + "\n"
+    _write_config_if_missing(careers_path, careers_content)
+    print(
+        "\nSetup complete. Add your resume at data/resume.pdf if needed, "
+        "review config/job_preferences.yaml and config/job_sources.json, "
+        "add companies in config/company_careers.json, then run "
+        "python main.py --run-all."
+    )
+    print(
+        "Resume uploads and external profile updates are not performed by "
+        "--run-all. Resume drafts are only generated when enabled in config."
+    )
+
+
+def run_all_workflow(
+    source_config_path: Path | str = Path("config/job_sources.json"),
+    summary_path: Path | str | None = None,
+) -> dict:
+    """Run each enabled discovery source independently and summarize results."""
+    source_config_path = Path(source_config_path)
+    if not source_config_path.is_file():
+        raise FileNotFoundError(
+            f"Missing {source_config_path}. Run `python main.py --setup` "
+            "first, then enable the job sources you want."
+        )
+    try:
+        source_config = json.loads(
+            source_config_path.read_text(encoding="utf-8")
+        )
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(
+            f"Could not read source configuration: {source_config_path}"
+        ) from error
+    sources = source_config.get("sources") if isinstance(
+        source_config, dict
+    ) else None
+    if not isinstance(sources, dict):
+        raise ValueError(
+            "config/job_sources.json must contain a 'sources' object."
+        )
+    unknown_sources = set(sources).difference(RUN_ALL_SOURCES)
+    if unknown_sources:
+        raise ValueError(
+            "Unknown run-all source(s): "
+            + ", ".join(sorted(unknown_sources))
+        )
+    if any(not isinstance(value, bool) for value in sources.values()):
+        raise ValueError("Every job source setting must be true or false.")
+    if not any(sources.get(source, False) for source in RUN_ALL_SOURCES):
+        raise ValueError(
+            "No job sources are enabled in config/job_sources.json."
+        )
+
+    config_manager = ConfigManager()
+    matching_threshold = config_manager.get_minimum_score()
+    profile_manager = ProfileManager("config/profile.yaml")
+    profile_manager.load_profile()
+    profile_manager.get_all_skills()
+    profile_manager.get_target_roles()
+    profile_manager.get_education()
+    config_manager.get_job_search_config()
+
+    started_at = datetime.now().astimezone()
+    if summary_path is None:
+        summary_path = (
+            Path("data/reports")
+            / f"run_all_summary_{started_at.strftime('%Y%m%d_%H%M%S')}.json"
+        )
+    else:
+        summary_path = Path(summary_path)
+
+    runners = {
+        "naukri": lambda: main(
+            run_review=False,
+            headless=True,
+            update_profiles=False,
+            raise_errors=True,
+        ),
+        "instahyre": lambda: run_instahyre_search(headless=True),
+        "foundit": lambda: run_foundit_search(headless=True),
+        "shine": lambda: run_shine_search(
+            headless=True,
+            allow_upload=False,
+        ),
+        "company_careers": run_company_careers_search,
+    }
+    source_results = []
+    for source in RUN_ALL_SOURCES:
+        if not sources.get(source, False):
+            source_results.append({
+                "source": source,
+                "status": "disabled",
+                "message": "Disabled in config/job_sources.json.",
+            })
+            continue
+        print(f"\n========== RUN-ALL SOURCE: {source} ==========")
+        source_started = time.monotonic()
+        try:
+            runners[source]()
+        except Exception as error:
+            source_results.append({
+                "source": source,
+                "status": "failed",
+                "duration_seconds": round(
+                    time.monotonic() - source_started,
+                    2,
+                ),
+                "error": f"{type(error).__name__}: {error}",
+            })
+            logging.exception("Run-all source failed: %s", source)
+            print(
+                f"Source {source} failed: "
+                f"{type(error).__name__}: {error}"
+            )
+        else:
+            source_results.append({
+                "source": source,
+                "status": "succeeded",
+                "duration_seconds": round(
+                    time.monotonic() - source_started,
+                    2,
+                ),
+            })
+
+    export_results = []
+    export_started = time.monotonic()
+    try:
+        tracker_path = export_jobs()
+    except Exception as error:
+        export_results.append({
+            "name": "local_job_tracker",
+            "status": "failed",
+            "error": f"{type(error).__name__}: {error}",
+        })
+        logging.exception("Run-all Excel tracker export failed.")
+    else:
+        export_results.append({
+            "name": "local_job_tracker",
+            "status": "succeeded",
+            "path": str(tracker_path),
+            "duration_seconds": round(
+                time.monotonic() - export_started,
+                2,
+            ),
+        })
+
+    try:
+        stored_jobs = JobRepository().get_all_jobs()
+    except Exception as error:
+        database_summary = {
+            "status": "failed",
+            "error": f"{type(error).__name__}: {error}",
+        }
+        logging.exception("Run-all database summary could not be collected.")
+    else:
+        database_summary = {
+            "status": "succeeded",
+            "total_jobs": len(stored_jobs),
+            "jobs_at_or_above_match_threshold": sum(
+                float(job.get("match_score") or 0) >= matching_threshold
+                for job in stored_jobs
+            ),
+            "match_threshold": matching_threshold,
+        }
+
+    succeeded = sum(
+        result["status"] == "succeeded"
+        for result in source_results
+    )
+    failed = sum(
+        result["status"] == "failed"
+        for result in source_results
+    )
+    enabled_count = succeeded + failed
+    overall_status = (
+        "failed"
+        if failed and not succeeded
+        else "partial"
+        if failed or any(
+            result["status"] == "failed" for result in export_results
+        ) or database_summary["status"] == "failed"
+        else "succeeded"
+    )
+    completed_at = datetime.now().astimezone()
+    summary = {
+        "started_at": started_at.isoformat(timespec="seconds"),
+        "completed_at": completed_at.isoformat(timespec="seconds"),
+        "overall_status": overall_status,
+        "enabled_sources": enabled_count,
+        "succeeded_sources": succeeded,
+        "failed_sources": failed,
+        "external_profile_updates": False,
+        "resume_uploads": False,
+        "applications_submitted": False,
+        "database": database_summary,
+        "sources": source_results,
+        "exports": export_results,
+    }
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(
+        json.dumps(summary, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(f"\nRun-all status: {overall_status}")
+    print(f"Run summary saved: {summary_path}")
+    return summary
 
 
 def update_candidate_platform(
@@ -1348,32 +1885,39 @@ def upload_resume_to_enabled_profiles(
     resume_path: str,
     naukri_config: dict,
     platform_configs: dict,
-    naukri_browser: NaukriBrowser,
+    naukri_browser: NaukriBrowser | None = None,
     playwright=None,
     headless: bool = False,
 ) -> list[str]:
-    """Upload one selected tailored resume to each enabled platform."""
+    """Upload one selected tailored resume to enabled platforms."""
     failures = []
     if naukri_config.get("update_resume", False):
-        try:
-            uploader = NaukriResumeUploader(
-                naukri_config.get(
-                    "upload_state_file",
-                    "data/profile_resume_upload.json",
-                )
-            )
-            if uploader.update_if_changed(naukri_browser, resume_path):
-                print(f"Naukri profile resume updated from: {resume_path}")
-        except (
-            OSError,
-            PlaywrightError,
-            RuntimeError,
-            ValueError,
-        ) as error:
+        if naukri_browser is None:
             failures.append(
-                "Naukri tailored-resume upload failed: "
-                f"{type(error).__name__}: {error}"
+                "Naukri tailored-resume upload requires an active Naukri "
+                "browser session. Use --update-naukri-profile "
+                "--allow-resume-upload."
             )
+        else:
+            try:
+                uploader = NaukriResumeUploader(
+                    naukri_config.get(
+                        "upload_state_file",
+                        "data/profile_resume_upload.json",
+                    )
+                )
+                if uploader.update_if_changed(naukri_browser, resume_path):
+                    print(f"Naukri profile resume updated from: {resume_path}")
+            except (
+                OSError,
+                PlaywrightError,
+                RuntimeError,
+                ValueError,
+            ) as error:
+                failures.append(
+                    "Naukri tailored-resume upload failed: "
+                    f"{type(error).__name__}: {error}"
+                )
 
     for platform, platform_config in platform_configs.items():
         if not platform_config.get("update_resume", False):
@@ -1507,14 +2051,28 @@ def analyze_resume_and_suggest_roles(resume_path: str, config_manager: ConfigMan
     return result
 
 
-def main(run_review=True, headless=False, update_profiles=True):
+def main(
+    run_review=True,
+    headless=False,
+    update_profiles=True,
+    raise_errors=False,
+    allow_resume_upload=False,
+):
+
+    if allow_resume_upload and (headless or not run_review):
+        raise ValueError(
+            "Resume uploads require an interactive, review-enabled run."
+        )
 
     print("\n========== NAUKRI JOB PIPELINE ==========")
 
     config_manager = ConfigManager()
     profile_config = config_manager.get_naukri_profile_config()
     resume_config = config_manager.get_resume_tailoring_config()
-    profile_update_enabled = profile_config.get("update_resume", False)
+    profile_update_enabled = (
+        allow_resume_upload
+        and profile_config.get("update_resume", False)
+    )
     naukri_profile_fields_enabled = profile_config.get(
         "update_profile_fields",
         False,
@@ -1523,9 +2081,10 @@ def main(run_review=True, headless=False, update_profiles=True):
         "resume_path",
         resume_config.get("resume_path", "data/resume.pdf"),
     )
-    upload_best_draft = update_profiles and resume_config.get(
-        "upload_best_draft_to_profiles",
-        False,
+    upload_best_draft = (
+        allow_resume_upload
+        and update_profiles
+        and resume_config.get("upload_best_draft_to_profiles", False)
     )
 
     browser = NaukriBrowser(headless=headless)
@@ -1559,6 +2118,7 @@ def main(run_review=True, headless=False, update_profiles=True):
                 )
             )
             initial_naukri_config = dict(profile_config)
+            initial_naukri_config["update_resume"] = profile_update_enabled
             if upload_best_draft:
                 initial_naukri_config["update_resume"] = False
             if update_profiles:
@@ -1578,11 +2138,18 @@ def main(run_review=True, headless=False, update_profiles=True):
                 config_manager.get_resume_platform_configs().items()
             ):
                 if not (
-                    platform_config.get("update_resume", False)
+                    (
+                        allow_resume_upload
+                        and platform_config.get("update_resume", False)
+                    )
                     or platform_config.get("update_profile_fields", False)
                 ):
                     continue
                 initial_platform_config = dict(platform_config)
+                initial_platform_config["update_resume"] = (
+                    allow_resume_upload
+                    and platform_config.get("update_resume", False)
+                )
                 if upload_best_draft:
                     initial_platform_config["update_resume"] = False
                 failures = update_candidate_platform(
@@ -2293,6 +2860,8 @@ def main(run_review=True, headless=False, update_profiles=True):
         print(
             error
         )
+        if raise_errors:
+            raise
 
     finally:
 
@@ -2311,6 +2880,22 @@ if __name__ == "__main__":
         )
     )
     actions = parser.add_mutually_exclusive_group()
+    actions.add_argument(
+        "--setup",
+        action="store_true",
+        help=(
+            "Create missing first-run profile, preferences, and source "
+            "configuration without overwriting existing files."
+        ),
+    )
+    actions.add_argument(
+        "--run-all",
+        action="store_true",
+        help=(
+            "Run each enabled public job source, prepare configured local "
+            "resume drafts, export reports, and save a run summary."
+        ),
+    )
     actions.add_argument(
         "--suggest-roles",
         action="store_true",
@@ -2474,9 +3059,58 @@ if __name__ == "__main__":
             "without changing profile fields."
         ),
     )
+    parser.add_argument(
+        "--allow-resume-upload",
+        action="store_true",
+        help=(
+            "Explicitly allow resume uploads for an interactive pipeline, "
+            "Shine search, or profile-update command."
+        ),
+    )
     arguments = parser.parse_args()
 
-    if arguments.generate_profile_text:
+    platform_update_requested = any(
+        getattr(arguments, f"update_{platform}_profile")
+        for platform in resume_platforms
+    )
+    explicit_upload_action = (
+        arguments.update_all_profiles
+        or arguments.update_naukri_profile
+        or platform_update_requested
+    )
+    if explicit_upload_action and not arguments.allow_resume_upload:
+        parser.error(
+            "Resume update commands require --allow-resume-upload after "
+            "reviewing the selected resume and destination accounts."
+        )
+    if arguments.allow_resume_upload and (
+        arguments.run_all or arguments.schedule or arguments.headless_run
+    ):
+        parser.error(
+            "--allow-resume-upload cannot be used with unattended workflows."
+        )
+    action_selected = any(
+        bool(value)
+        for name, value in vars(arguments).items()
+        if name != "allow_resume_upload"
+    )
+    if (
+        arguments.allow_resume_upload
+        and action_selected
+        and not (arguments.search_shine or explicit_upload_action)
+    ):
+        parser.error(
+            "--allow-resume-upload is only valid with an interactive "
+            "pipeline, --search-shine, or a resume update command."
+        )
+
+    if arguments.setup:
+        run_setup()
+    elif arguments.run_all:
+        run_summary = run_all_workflow()
+        if run_summary["overall_status"] != "succeeded":
+            sys.exit(1)
+    elif arguments.generate_profile_text:
         generate_profile_text(arguments.generate_profile_text)
     elif arguments.apply_profile_text:
         apply_profile_text(arguments.apply_profile_text)
@@ -2493,7 +3127,7 @@ if __name__ == "__main__":
         run_foundit_search()
         print(f"Excel job tracker refreshed: {export_jobs()}")
     elif arguments.search_shine:
-        run_shine_search()
+        run_shine_search(allow_upload=arguments.allow_resume_upload)
         print(f"Excel job tracker refreshed: {export_jobs()}")
     elif arguments.import_linkedin_job:
         run_linkedin_job_import()
@@ -2809,4 +3443,5 @@ if __name__ == "__main__":
         main(
             run_review=not arguments.headless_run,
             headless=arguments.headless_run,
+            allow_resume_upload=arguments.allow_resume_upload,
         )

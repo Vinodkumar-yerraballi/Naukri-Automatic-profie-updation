@@ -82,6 +82,7 @@ def test_anthropic_provider_loads_key_from_environment(tmp_path, monkeypatch):
         {
             "enabled": True,
             "provider": "anthropic",
+            "allow_cloud_data_sharing": True,
             "model": "claude-sonnet-4-5",
             "resume_path": str(resume_path),
             "output_directory": str(tmp_path / "drafts"),
@@ -461,6 +462,7 @@ def test_groq_provider_loads_key_from_local_dotenv(tmp_path, monkeypatch):
         {
             "enabled": True,
             "provider": "groq",
+            "allow_cloud_data_sharing": True,
             "resume_path": str(resume_path),
         }
     )
@@ -480,6 +482,7 @@ def test_groq_provider_requires_api_key(tmp_path, monkeypatch):
             {
                 "enabled": True,
                 "provider": "groq",
+                "allow_cloud_data_sharing": True,
                 "resume_path": str(tmp_path / "missing-resume.txt"),
             }
         )
@@ -661,6 +664,7 @@ def test_gemini_provider_requires_api_key(tmp_path, monkeypatch):
             {
                 "enabled": True,
                 "provider": "gemini",
+                "allow_cloud_data_sharing": True,
                 "resume_path": str(tmp_path / "missing-resume.txt"),
             }
         )
@@ -683,12 +687,59 @@ def test_gemini_provider_loads_key_from_local_dotenv(tmp_path, monkeypatch):
         {
             "enabled": True,
             "provider": "gemini",
+            "allow_cloud_data_sharing": True,
             "resume_path": str(resume_path),
         }
     )
 
     assert service is not None
     assert service.api_key == "test-key-from-dotenv"
+
+
+def test_cloud_resume_tailoring_requires_explicit_data_sharing_consent():
+    with pytest.raises(
+        RuntimeError,
+        match="allow_cloud_data_sharing",
+    ):
+        ResumeTailoringService.from_config({
+            "enabled": True,
+            "provider": "groq",
+        })
+
+
+def test_remote_ollama_requires_explicit_data_sharing_consent(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OLLAMA_BASE_URL", "https://ollama.example.test")
+
+    with pytest.raises(RuntimeError, match="not local"):
+        ResumeTailoringService.from_config({
+            "enabled": True,
+            "provider": "ollama",
+            "resume_path": str(tmp_path / "resume.txt"),
+        })
+
+
+def test_remote_ollama_is_allowed_after_data_sharing_consent(
+    tmp_path,
+    monkeypatch,
+):
+    resume_path = tmp_path / "resume.txt"
+    resume_path.write_text("Python and SQL", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OLLAMA_BASE_URL", "https://ollama.example.test")
+
+    service = ResumeTailoringService.from_config({
+        "enabled": True,
+        "provider": "ollama",
+        "allow_cloud_data_sharing": True,
+        "resume_path": str(resume_path),
+    })
+
+    assert service is not None
+    assert service.base_url == "https://ollama.example.test"
 
 
 def test_ollama_fallback_model_can_be_overridden_separately(
@@ -710,6 +761,7 @@ def test_ollama_fallback_model_can_be_overridden_separately(
         {
             "enabled": True,
             "provider": "gemini",
+            "allow_cloud_data_sharing": True,
             "fallback_provider": "ollama",
             "fallback_model": "qwen3:8b",
             "resume_path": str(resume_path),

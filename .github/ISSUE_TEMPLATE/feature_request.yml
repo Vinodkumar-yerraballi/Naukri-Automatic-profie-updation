@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest a focused product or developer improvement
+description: Propose a focused product or developer improvement
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
@@ -11,8 +11,8 @@ body:
       required: true
   - type: textarea
     attributes:
-      label: Proposed behavior
-      description: Describe the smallest useful implementation.
+      label: Proposed behavior and acceptance criteria
+      description: Describe the smallest useful behavior and how it can be verified.
     validations:
       required: true
   - type: textarea
@@ -20,4 +20,5 @@ body:
       label: Alternatives considered
   - type: textarea
     attributes:
-      label: Privacy or external-site concerns
+      label: Privacy, safety, or external-site considerations
+      description: Note data handled, user confirmation, and applicable site restrictions.

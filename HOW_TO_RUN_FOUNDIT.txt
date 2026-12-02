@@ -17,7 +17,7 @@ not update those fields from that proposal.
 
 To update Foundit only, without starting the Naukri job search, run:
 
-   .venv\Scripts\python.exe main.py --update-foundit-profile
+   .venv\Scripts\python.exe main.py --update-foundit-profile --allow-resume-upload
 
 The command opens a PDF picker. Select an actual text-based PDF exported from
 your editor; a DOCX or text file renamed to .pdf is not a PDF. The selected
@@ -36,13 +36,13 @@ can save a proposal but does not apply Foundit field edits. To force a fresh
 check on every enabled platform, including Naukri and Shine, even when the
 resume file has not changed, run:
 
-   .venv\Scripts\python.exe main.py --update-all-profiles
+   .venv\Scripts\python.exe main.py --update-all-profiles --allow-resume-upload
 
 Confirm the results on Foundit after the command. This feature does not
 change Foundit's About/summary field, and it does not search for or apply to
 Foundit jobs.
 
-`--update-all-profiles` is interactive and asks you to type `APPLY` for
+`--update-all-profiles --allow-resume-upload` is interactive and asks you to type `APPLY` for
 supported field edits; do not schedule it unattended. For daily headline/About
 proposals, follow the Task Scheduler steps in HOW_TO_RUN_PROFILE_TEXT.txt.
 Those proposals are not posted automatically.
@@ -67,6 +67,11 @@ Foundit login, CAPTCHA, OTP, and verification checks must be completed by you.
 The app does not overwrite existing work or project records, and it does not
 apply to jobs on Foundit. It cannot guarantee interviews or shortlisting.
 
-The normal main.py command also attempts configured platform updates, then
-continues into the Naukri job search. Use --update-foundit-profile when you
-want Foundit without opening the Naukri pipeline.
+The normal `main.py` command does not upload resumes unless you add
+`--allow-resume-upload`; it continues into the Naukri job search. Use
+`--update-foundit-profile --allow-resume-upload` when you want Foundit without
+opening the Naukri pipeline. If cloud AI is selected, resume text is shared
+only when `resume_tailoring.allow_cloud_data_sharing: true` is set and the
+provider key is supplied through an environment variable. Ollama defaults to
+localhost; a remote `OLLAMA_BASE_URL` requires the same explicit sharing
+setting.

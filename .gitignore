@@ -1,31 +1,33 @@
+# Secrets and local environment
 .env
-.venv/
-venv/
-__pycache__/
-.pytest_cache/
-data/resume.*
-data/processed/resumes/
-data/processed/linkedin_outreach/
-data/naukri_browser_profile/
-data/foundit_browser_profile/
-data/indeed_browser_profile/
-data/shine_browser_profile/
-data/shine_session_state.json
-data/hirist_browser_profile/
-data/wellfound_browser_profile/
-data/profile_resume_upload.json
-data/naukri_profile_update.json
-data/foundit_resume_upload.json
-data/foundit_profile_update.json
-data/indeed_resume_upload.json
-data/shine_resume_upload.json
-data/hirist_resume_upload.json
-data/wellfound_resume_upload.json
-data/processed/profile_update_proposal.json
-data/processed/profile_text/
-data/profile_text_history.json
+.env.*
+!.env.example
+
+# Local candidate and source configuration
+/config/*.yaml
+/config/*.yml
+/config/*.json
+!/config/*.example.yaml
+!/config/*.example.yml
+!/config/*.example.json
+
+# Private user data: databases, resumes, drafts, reports, and browser sessions
+/data/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.log
+
+# Local editor settings
+.vscode/settings.json
+
+# User-specific legacy resume generator and its output
+/generate_resume.py
+/*_Resume.docx
 
 # Python bytecode, test output, and build artifacts
+__pycache__/
 *.py[cod]
 .pytest_cache/
 .coverage
@@ -33,16 +35,3 @@ htmlcov/
 build/
 dist/
 *.egg-info/
-
-# Local runtime databases, logs, and generated reports
-*.db
-*.sqlite
-*.sqlite3
-*.db-journal
-*.log
-data/reports/
-
-# Browser profiles and authentication/session state
-data/*_browser_profile/
-data/*_session_state/
-data/*_session_state.json

@@ -1,24 +1,29 @@
 name: Bug report
-description: Report a reproducible problem
+description: Report a reproducible problem without sharing private data
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: textarea
     attributes:
-      label: What happened?
-      description: Describe the observed problem and expected behavior.
+      label: Summary
+      description: What happened, and what did you expect to happen?
     validations:
       required: true
   - type: textarea
     attributes:
-      label: Steps to reproduce
-      description: Include commands and configuration sections without secrets.
+      label: Reproduction steps
+      description: Include the command and minimal steps. Remove secrets and personal data.
     validations:
       required: true
-  - type: input
+  - type: textarea
     attributes:
-      label: Operating system and Python version
+      label: Environment
+      description: Operating system, Python version, and project revision.
+  - type: textarea
+    attributes:
+      label: Relevant configuration
+      description: Share only a minimal redacted example. Never paste profile data, credentials, cookies, or browser-session contents.
   - type: textarea
     attributes:
       label: Relevant log output
-      description: Redact names, URLs containing private identifiers, cookies, API keys, and browser session data.
+      description: Redact names, private URLs, cookies, API keys, resume text, and browser-session data.

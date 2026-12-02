@@ -16,7 +16,7 @@ the project's .venv virtual environment.
 
 3. Update Wellfound only:
 
-   .venv\Scripts\python.exe main.py --update-wellfound-profile
+   .venv\Scripts\python.exe main.py --update-wellfound-profile --allow-resume-upload
 
 The command attempts to upload the resume when its contents differ from the
 last confirmed upload. The upload state is stored in

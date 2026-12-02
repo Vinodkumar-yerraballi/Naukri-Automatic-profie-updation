@@ -70,6 +70,13 @@ def test_linkedin_import_saves_job_and_local_outreach_draft(
             return []
 
     class JobScorer:
+        role_weight = 1
+        skill_weight = 1
+        experience_weight = 1
+        location_weight = 1
+        education_weight = 1
+        freshness_weight = 1
+
         def calculate_score(self, **scores):
             return 75
 

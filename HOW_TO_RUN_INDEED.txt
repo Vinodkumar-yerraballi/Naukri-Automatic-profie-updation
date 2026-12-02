@@ -9,13 +9,13 @@ Sign in yourself in the opened browser, complete any checks, and press Enter
 in PowerShell. The local browser profile is saved in
 data\indeed_browser_profile. Keep it private.
 
-Replace data\resume.pdf with your updated text-based PDF. Run the normal
-pipeline:
+Replace data\resume.pdf with your updated text-based PDF. To upload it to
+Indeed, explicitly opt in:
 
-   .venv\Scripts\python.exe main.py
+   .venv\Scripts\python.exe main.py --update-indeed-profile --allow-resume-upload
 
 The app attempts an upload only when the resume has changed since the last
-confirmed Indeed upload. Its state is tracked in
+confirmed Indeed upload. Resume uploads are disabled by default. Its state is tracked in
 data\indeed_resume_upload.json. Indeed may redirect to a region-specific page
 or change its profile interface. Check your Indeed profile after each attempt.
 If the app cannot confirm success, verify the profile before retrying.

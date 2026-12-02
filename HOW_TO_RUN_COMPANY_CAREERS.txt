@@ -32,21 +32,78 @@ robots.txt disallow rules, and verification challenges are not bypassed.
 If you moved or renamed the Excel input, update the INPUT path near the top
 of scripts\company_portal_monitor.py before running the command.
 
-WORKFLOW B - Search configured seed job URLs
+WORKFLOW B - Search configured company career pages
 
-This separate workflow reads the seed file configured at
-settings.seed_jobs_file in config\company_careers.json. Start the search:
+Add or edit entries in config\company_careers.json; Python source changes are
+not needed. Each enabled company needs a name and a public careers_url. Optional
+fields include country and search_keywords. For example:
+
+{
+  "settings": {
+    "enabled": true,
+    "minimum_match_score": 70,
+    "include_equal_score": false,
+    "request_delay_seconds": 3,
+    "javascript_fallback": true,
+    "max_pages_per_company": 10,
+    "max_jobs_per_company": 50,
+    "timeout_seconds": 20
+  },
+  "companies": [
+    {
+      "company": "Example Company",
+      "careers_url": "https://example.com/careers",
+      "enabled": true,
+      "country": "India",
+      "search_keywords": ["Data Analyst", "Python Developer"]
+    }
+  ]
+}
+
+This example is configuration guidance, not real or sample job data. If
+search_keywords is omitted or empty, keyword filtering is disabled. A country
+filters jobs by the extracted location; when country is omitted, the existing
+preferred-location/India filter is used. minimum_match_score is strict by
+default; set include_equal_score to true to include ties.
+
+Start the search:
 .\.venv\Scripts\python.exe main.py --search-company-careers
 
-Optionally retry unreadable job-detail URLs from that workflow:
+An optional settings.seed_jobs_file can add extra job-detail URLs to process;
+failure to load that optional file does not prevent crawling the configured
+career pages. Successful crawl details are written to
+data\company_careers.log.
+
+The scraper uses public Greenhouse and Lever listing APIs where supported,
+ordinary HTTP parsing for static HTML, and a public-page Playwright fallback
+for supported JavaScript-rendered pages. Workday pages are best-effort through
+the generic page parser and Playwright; there is no dedicated Workday API
+adapter. Pagination and extracted job-detail links are bounded by the
+configured page/job limits. The workbook includes per-page check time,
+retrieval method, detected ATS, status, and errors. Its match sheets reuse the
+project's profile evaluator and show matched/missing skills, role, experience,
+location and education matches, plus the weighted score components and
+explanations. The score is a project-generated profile-relevance estimate,
+not an employer ATS score or a guarantee of interview or selection.
+
+The workbook starts with Matched Jobs, All Jobs, Company Summary, and Skills
+Analysis; scrape errors, page checks, and Report Info follow. Job rows are
+deduplicated by URL. The report includes the original clickable job URL,
+filters, frozen headers, and an export timestamp. Application Status defaults
+to "Not recorded"; opening a job link never marks it as applied. You can update
+Application Status, Application Date, Follow-up Date, and Notes manually.
+Those tracking values are carried forward on the next export for jobs whose
+URLs still appear in the report.
+
+Optionally retry unreadable seed job-detail URLs from that workflow:
 .\.venv\Scripts\python.exe scripts\retry_company_careers_errors.py
 
 Export its results and error list to JSON:
 .\.venv\Scripts\python.exe scripts\export_company_careers_json.py
 
-This workflow saves data\reports\company_careers_jobs.xlsx and
-data\reports\company_careers_matches_over_70.json. It does not process the
-200-link Excel workbook; use Workflow A for that input.
+This workflow saves data\reports\company_careers_jobs.xlsx. The separate JSON
+export command can export the workbook's jobs and error list. It does not
+process the 200-link Excel workbook; use Workflow A for that input.
 
 HOW TO REVIEW RESULTS
 
@@ -54,10 +111,12 @@ In the Workflow A workbook, use Portal Summary to see each source URL, status,
 pages visited, listings found, and any error. Preferred Location Jobs contains
 only jobs matching India and the locations in config\job_preferences.yaml.
 The resume match score is this project's relevance estimate, not an employer
-ATS score. The crawler is bounded and cannot guarantee a complete inventory.
+ATS score or a guarantee of interview or selection. The crawler is bounded and
+cannot guarantee a complete inventory.
 
-Timeouts may be temporary; retry them with the command above. If a portal
-returns HTTP 403 or disallows crawling in robots.txt, use the employer's
-public jobs page manually or an officially documented public feed/API. Do not
-disable robots checks or attempt to bypass access controls. JavaScript-only
-pages may need a site-specific adapter or an official job export.
+Timeouts may be temporary; retry them with the command above. Both workflows
+respect robots.txt, configured delays, and access restrictions. HTTP 401/403/
+429 responses, robots disallow rules, CAPTCHAs, authentication walls, and
+other anti-bot controls are not bypassed. Use the employer's public jobs page
+manually or an officially documented public feed/API when access is denied.
+JavaScript fallback is best-effort; do not assume every page can be parsed.

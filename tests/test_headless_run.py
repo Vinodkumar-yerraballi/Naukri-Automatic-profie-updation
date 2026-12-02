@@ -2,17 +2,18 @@ import sys
 
 import main
 import scripts.daily_job_report as daily_job_report
+import pytest
 
 
 class _ConfigManager:
     def get_naukri_profile_config(self):
-        return {}
+        return {"update_resume": True}
 
     def get_resume_tailoring_config(self):
         return {}
 
     def get_resume_platform_configs(self):
-        return {}
+        return {"foundit": {"update_resume": True}}
 
     def get_job_search_config(self):
         return {
@@ -105,6 +106,7 @@ def test_headless_run_never_reads_stdin(monkeypatch, tmp_path):
     browser_instances = []
     repository = _Repository()
     exports = []
+    profile_updates = []
 
     def create_browser(headless):
         browser = _Browser(headless)
@@ -115,6 +117,16 @@ def test_headless_run_never_reads_stdin(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "NaukriBrowser", create_browser)
     monkeypatch.setattr(main, "ProfileManager", _ProfileManager)
     monkeypatch.setattr(main, "JobRepository", lambda: repository)
+    monkeypatch.setattr(
+        main,
+        "update_naukri_candidate_profile",
+        lambda *args, **kwargs: profile_updates.append("naukri") or [],
+    )
+    monkeypatch.setattr(
+        main,
+        "update_candidate_platform",
+        lambda *args, **kwargs: profile_updates.append("platform") or [],
+    )
     monkeypatch.setattr(
         main,
         "export_jobs",
@@ -132,6 +144,19 @@ def test_headless_run_never_reads_stdin(monkeypatch, tmp_path):
     assert repository.jobs[0]["status"] == "needs_review"
     assert list((tmp_path / "reports").glob("headless_review_queue_*.md"))
     assert exports == ["tracker.xlsx"]
+    assert profile_updates == []
+
+
+def test_headless_pipeline_rejects_resume_upload_opt_in():
+    with pytest.raises(
+        ValueError,
+        match="interactive, review-enabled run",
+    ):
+        main.main(
+            run_review=False,
+            headless=True,
+            allow_resume_upload=True,
+        )
 
 
 def test_headless_review_report_includes_score_and_needs_review_status(

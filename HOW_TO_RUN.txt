@@ -39,10 +39,14 @@ COMMANDS YOU WILL USE
 
    data\processed\profile_update_proposal.json
 
-4. Run one job search now, attempt to upload a changed source resume, and
-   review pending jobs interactively:
+4. Run one job search now and review pending jobs interactively:
 
    .venv\Scripts\python.exe main.py
+
+   Resume uploads are disabled by default, even when enabled in local
+   configuration. To explicitly permit uploads during this interactive run,
+   add `--allow-resume-upload` after checking the resume and destination
+   accounts.
 
    Keep the PowerShell window open and available for input. If
    application.auto_apply is true, approving a job with A can trigger a
@@ -115,16 +119,16 @@ COMMANDS YOU WILL USE
 
    To update an individual platform without starting the Naukri job search:
 
-   .venv\Scripts\python.exe main.py --update-foundit-profile
-   .venv\Scripts\python.exe main.py --update-indeed-profile
-   .venv\Scripts\python.exe main.py --update-shine-profile
-   .venv\Scripts\python.exe main.py --update-hirist-profile
-   .venv\Scripts\python.exe main.py --update-wellfound-profile
-   .venv\Scripts\python.exe main.py --update-naukri-profile
+   .venv\Scripts\python.exe main.py --update-foundit-profile --allow-resume-upload
+   .venv\Scripts\python.exe main.py --update-indeed-profile --allow-resume-upload
+   .venv\Scripts\python.exe main.py --update-shine-profile --allow-resume-upload
+   .venv\Scripts\python.exe main.py --update-hirist-profile --allow-resume-upload
+   .venv\Scripts\python.exe main.py --update-wellfound-profile --allow-resume-upload
+   .venv\Scripts\python.exe main.py --update-naukri-profile --allow-resume-upload
 
    To update every enabled platform at once:
 
-   .venv\Scripts\python.exe main.py --update-all-profiles
+   .venv\Scripts\python.exe main.py --update-all-profiles --allow-resume-upload
 
    Each command opens a PDF picker. Select an actual text-based PDF; the
    selected file is used for parsing and uploading for that run, without
@@ -155,11 +159,11 @@ UPDATE YOUR RESUME ON SUPPORTED PLATFORMS
 3. Sign in to each platform once using the setup commands above. To have the
    app attempt the changed-resume upload, run:
 
-   .venv\Scripts\python.exe main.py
+   .venv\Scripts\python.exe main.py --allow-resume-upload
 
-   The normal run compares the PDF with the last confirmed upload and attempts
-   an upload only when it has changed. It uses separate browser sessions and
-   state files for each enabled platform. If a site asks for
+   This interactive opt-in run compares the PDF with the last confirmed
+   upload and attempts an upload only when it has changed. It uses separate
+   browser sessions and state files for each enabled platform. If a site asks for
    login/verification or does not confirm the upload, check that profile
    manually before retrying. The profile-proposal command does not upload the
    PDF or change profile fields.
@@ -168,11 +172,11 @@ UPDATE YOUR RESUME ON SUPPORTED PLATFORMS
 UPDATE PROFILE FIELDS
 ---------------------
 
-The normal and scheduled runs can prepare resume-supported field proposals,
-but do not apply profile-field edits. The explicit `--update-<platform>-profile`
-commands display the proposal and apply supported fields only after you type
-`APPLY`. Existing records are preserved; no project or work-history record is
-deleted. Naukri supports headline, key skills, and adding missing projects.
+The normal and scheduled runs do not upload resumes by default. The explicit
+`--update-<platform>-profile` commands require `--allow-resume-upload`, display
+the proposal, and apply supported fields only after you type `APPLY`. Existing
+records are preserved; no project or work-history record is deleted. Naukri
+supports headline, key skills, and adding missing projects.
 Foundit supports skills, work experience, and adding missing projects.
 Shine supports summary, skills, and selected work details. Indeed, Hirist, and
 Wellfound currently upload the resume only.
@@ -262,11 +266,10 @@ after each attempt. If the app reports
 an unconfirmed result, verify the application on Naukri before trying again.
 The configured daily limit counts confirmed and uncertain attempts.
 
-IMPORTANT: --schedule runs the pipeline without an interactive review prompt.
-It searches and can attempt a changed-resume upload, but does not run the
-approval queue and does not submit applications. For applications that need
-your approval, use "python main.py" in an interactive PowerShell window and
-approve each job yourself.
+IMPORTANT: --schedule runs without an interactive review prompt and never
+uploads resumes. The `--allow-resume-upload` flag is rejected for scheduled
+and headless runs. For any resume upload, use an interactive command with the
+flag and verify the destination account afterward.
 
 
 ABOUT MATCH AND ATS SCORES

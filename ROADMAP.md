@@ -1,40 +1,47 @@
 # Roadmap
 
-## Phase 1: Audit and public documentation
+This roadmap distinguishes implemented behavior from remaining work. Work on
+live job sites remains subject to each site's terms, robots rules, rate limits,
+and access controls.
 
-- Repository architecture and capability audit.
-- Public onboarding and contribution documents.
-- Honest implemented-versus-planned feature status.
+## Implemented
 
-## Phase 2: Reliability and test quality
+- Repository audit and public capability documentation.
+- Configurable company-careers discovery, supported ATS adapters, per-source
+  failure reporting, and company-careers workbooks.
+- `--setup`, `--search-company-careers`, and enabled-source `--run-all`.
+- Local Streamlit dashboard with real saved job data, editable application
+  tracking, status history, and evidence-based skills-gap analysis.
+- Issue forms, a pull-request template, contribution guidance, and CI tests.
 
-- Configuration validation.
-- Full deterministic CI suite.
-- Removal of machine-specific and duplicate configuration code.
-- Consistent structured logging and error reporting.
+## Remaining priorities
 
-## Phase 3: Company careers and reports
+- Validate configuration consistently before starting long-running workflows.
+- Replace machine-specific example paths with portable examples without
+  disturbing user-owned configuration or data.
+- Improve structured error reporting and keep failures visible to CLI callers.
+- Expand deterministic coverage for configuration edge cases and external
+  adapter failures.
+- Reconcile older command guides with current commands and workbook sheets.
+- Review release and privacy readiness before publishing releases. The audit
+  identifies tracked personal/runtime data; cleanup requires a separate,
+  explicit maintainer decision.
 
-- Modular static and ATS adapters.
-- Playwright fallback for supported JavaScript-rendered pages.
-- Professional matched/all/jobs-summary/skills workbook sheets.
-- Source failure isolation and crawl summaries.
+## Beginner-friendly contribution ideas
 
-## Phase 4: One-command orchestration
+These are suggested tasks, not published GitHub issues. A maintainer should
+verify the current behavior, open an issue with acceptance criteria, and apply
+the suggested labels before contributors begin.
 
-- `--setup`
-- `--run-all`
-- `--search-company-careers`
-- Per-source success/failure summaries.
+1. Update `HOW_TO_RUN_FOUNDIT.txt` to remove the obsolete claim that Foundit
+   search is unavailable and document the existing `--search-foundit` command.
+   Suggested labels: `good first issue`, `help wanted`, `documentation`.
+2. Correct the Word-compatible guide's tracker sheet names to match the
+   current Excel exporter (`Job Tracker`, `Job Descriptions`, and its log
+   sheet). Suggested labels: `good first issue`, `documentation`.
+3. Add offline tests for malformed or incomplete source configuration and
+   document the expected actionable CLI error. Suggested labels:
+   `good first issue`, `help wanted`, `testing`.
 
-## Phase 5: Dashboard and onboarding
-
-- Streamlit dashboard for real local data.
-- Profile, search, tracker, resume, and skills-gap views.
-- Accessible filters and no fabricated demo metrics.
-
-## Phase 6: Collaboration and release readiness
-
-- Complete issue and pull-request workflows.
-- Release and changelog process.
-- Clean, repeatable installation and test instructions.
+Do not include real account data, personal resumes, credentials, or live
+browser-session files in these tasks or their test fixtures.

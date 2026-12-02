@@ -6,6 +6,7 @@ import re
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from docx import Document
@@ -68,6 +69,35 @@ class ResumeTailoringService:
             return None
         load_dotenv(dotenv_path=Path.cwd() / ".env", override=False)
         provider = config.get("provider", "ollama").lower()
+        allow_cloud_data_sharing = (
+            config.get("allow_cloud_data_sharing") is True
+        )
+        if (
+            provider in {"anthropic", "gemini", "groq"}
+            and not allow_cloud_data_sharing
+        ):
+            raise RuntimeError(
+                f"{provider.title()} resume tailoring sends resume text and "
+                "job descriptions to a cloud provider. Set "
+                "resume_tailoring.allow_cloud_data_sharing to true only after "
+                "reviewing the provider's data-use terms."
+            )
+        base_url = os.environ.get(
+            "OLLAMA_BASE_URL",
+            config.get("base_url", "http://localhost:11434"),
+        )
+        if (
+            provider == "ollama"
+            and urlparse(base_url).hostname
+            not in {"localhost", "127.0.0.1", "::1"}
+            and not allow_cloud_data_sharing
+        ):
+            raise RuntimeError(
+                "The configured Ollama endpoint is not local and would "
+                "receive resume text and job descriptions. Set "
+                "resume_tailoring.allow_cloud_data_sharing to true only "
+                "after reviewing the endpoint's data-use terms."
+            )
         api_key = None
         if provider == "anthropic":
             api_key = os.environ.get("ANTHROPIC_API_KEY")
@@ -116,9 +146,7 @@ class ResumeTailoringService:
                 config.get("model", default_models[provider]),
             ),
             provider=provider,
-            base_url=os.environ.get(
-                "OLLAMA_BASE_URL", config.get("base_url", "http://localhost:11434")
-            ),
+            base_url=base_url,
             fallback_provider=config.get("fallback_provider"),
             fallback_model=os.environ.get(
                 "OLLAMA_FALLBACK_MODEL",

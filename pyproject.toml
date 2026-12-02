@@ -5,6 +5,8 @@ description = "Naukri profile automation with Playwright"
 requires-python = ">=3.10"
 dependencies = [
     "playwright",
+    "streamlit>=1.50,<2",
+    "pandas>=2.0,<3",
 ]
 
 [project.scripts]

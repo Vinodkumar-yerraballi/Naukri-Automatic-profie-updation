@@ -94,6 +94,44 @@ class JobEvaluator:
         if skill_score is None:
             skill_score = 50
 
+        score_components = [
+            {
+                "factor": "Role",
+                "score": role_score,
+                "weight": self.job_score.role_weight,
+            },
+            {
+                "factor": "Skills",
+                "score": skill_score,
+                "weight": self.job_score.skill_weight,
+            },
+            {
+                "factor": "Experience",
+                "score": experience_score,
+                "weight": self.job_score.experience_weight,
+            },
+            {
+                "factor": "Location",
+                "score": location_score,
+                "weight": self.job_score.location_weight,
+            },
+            {
+                "factor": "Education",
+                "score": education_result["score"],
+                "weight": self.job_score.education_weight,
+            },
+            {
+                "factor": "Freshness",
+                "score": freshness_score,
+                "weight": self.job_score.freshness_weight,
+            },
+        ]
+        score_breakdown = [
+            component
+            for component in score_components
+            if component["score"] is not None
+        ]
+
         final_score = self.job_score.calculate_score(
             role_match=role_score,
             skill_match=skill_score,
@@ -102,6 +140,86 @@ class JobEvaluator:
             education_match=education_result["score"],
             freshness_match=freshness_score
         )
+
+        matching_reasons = []
+        if role_result["match"]:
+            matching_reasons.append(
+                f"Target role matched: {role_result['matched_role']}."
+            )
+        else:
+            matching_reasons.append("No configured target role matched.")
+
+        if skill_result["match_percentage"] is None:
+            matching_reasons.append(
+                "No job skills were detected; the scoring engine used its "
+                "neutral 50% skills component."
+            )
+        else:
+            matching_reasons.append(
+                f"Skills: {len(skill_result['matched_skills'])} matched, "
+                f"{len(skill_result['missing_skills'])} missing "
+                f"({skill_result['match_percentage']}%)."
+            )
+
+        if experience_result["job_min_experience"] is None:
+            matching_reasons.append(
+                "Experience requirement was not detected; the evaluator "
+                "records this component as no match."
+            )
+        elif experience_result["match"]:
+            matching_reasons.append(
+                "Experience requirement fits the candidate range "
+                f"({experience_result['candidate_min_experience']}-"
+                f"{experience_result['candidate_max_experience']} years)."
+            )
+        else:
+            matching_reasons.append(
+                "Experience requirement is outside the candidate range "
+                f"({experience_result['candidate_min_experience']}-"
+                f"{experience_result['candidate_max_experience']} years)."
+            )
+
+        if not job_location:
+            matching_reasons.append(
+                "Job location was not specified; the evaluator records no "
+                "location match."
+            )
+        elif location_result["match"]:
+            matching_reasons.append(
+                "Location preference matched: "
+                f"{location_result['matched_location']}."
+            )
+        else:
+            matching_reasons.append(
+                "Job location does not match configured location or "
+                "work-mode preferences."
+            )
+
+        if education_result["score"] is None:
+            matching_reasons.append(
+                "Education requirement was not specified and was omitted "
+                "from the score."
+            )
+        elif education_result["matched_qualifications"]:
+            matching_reasons.append(
+                "Education matched: "
+                + ", ".join(education_result["matched_qualifications"])
+                + "."
+            )
+        else:
+            matching_reasons.append(
+                "No candidate education matched the job requirements."
+            )
+
+        if freshness_score is None:
+            matching_reasons.append(
+                "Posting freshness was unavailable and was omitted from "
+                "the score."
+            )
+        else:
+            matching_reasons.append(
+                f"Posting freshness component: {freshness_score}%."
+            )
 
         return {
             "job_title": job_title,
@@ -115,6 +233,8 @@ class JobEvaluator:
             "education_match": education_result,
             "freshness_match": freshness_result,
             "freshness_score": freshness_score,
+            "score_breakdown": score_breakdown,
+            "matching_reasons": matching_reasons,
             "score_category": self.job_score.get_score_category(
                 final_score
             )

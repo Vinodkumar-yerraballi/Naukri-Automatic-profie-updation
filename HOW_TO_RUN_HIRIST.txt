@@ -16,7 +16,7 @@ the project's .venv virtual environment.
 
 3. Update Hirist only:
 
-   .venv\Scripts\python.exe main.py --update-hirist-profile
+   .venv\Scripts\python.exe main.py --update-hirist-profile --allow-resume-upload
 
 The command uploads the resume when its contents differ from the last
 confirmed upload. The upload state is stored in

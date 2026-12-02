@@ -13,6 +13,12 @@ job it prints the match score. A factual resume draft is generated only when
 the score meets the configured threshold; it is saved locally and is not
 uploaded or submitted automatically. No applications are submitted.
 
+To explicitly upload the best generated draft to configured profiles, add
+`--allow-resume-upload` to the Shine search command. This option is interactive
+only and is not enabled by configuration alone. The Shine search does not open
+a Naukri browser session; use `--update-naukri-profile
+--allow-resume-upload` separately if you have enabled Naukri resume uploads.
+
 To generate a reviewable Shine headline/About draft, see
 HOW_TO_RUN_PROFILE_TEXT.txt. The supported Shine profile updater changes its
 summary from resume-derived text, not from the generated proposal.
@@ -37,7 +43,7 @@ the project's .venv virtual environment.
 
 3. Update Shine only:
 
-   .venv\Scripts\python.exe main.py --update-shine-profile
+   .venv\Scripts\python.exe main.py --update-shine-profile --allow-resume-upload
 
    The command opens a PDF picker. Select the resume to use for parsing and
    upload during this run; it does not change the configured resume path.
@@ -68,7 +74,7 @@ certification form requires validity information not extracted from the
 resume; those sections are left unchanged. Shine's summary editor has a
 240-character safe limit, so longer resume-derived summaries are shortened
 at a word boundary. Use
-`.venv\Scripts\python.exe main.py --update-all-profiles` to force a fresh
+`.venv\Scripts\python.exe main.py --update-all-profiles --allow-resume-upload` to force a fresh
 check of supported profile fields even if the resume file has not changed.
 This command is interactive and must not be scheduled unattended. Complete
 sign-in and security checks yourself, and verify the resume and profile
