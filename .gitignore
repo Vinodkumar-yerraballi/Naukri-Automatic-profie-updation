@@ -1,10 +1,37 @@
+# Secrets and local environment
 .env
-.venv/
-venv/
+.env.*
+!.env.example
+
+# Local candidate and source configuration
+/config/*.yaml
+/config/*.yml
+/config/*.json
+!/config/*.example.yaml
+!/config/*.example.yml
+!/config/*.example.json
+
+# Private user data: databases, resumes, drafts, reports, and browser sessions
+/data/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.log
+
+# Local editor settings
+.vscode/settings.json
+
+# User-specific legacy resume generator and its output
+/generate_resume.py
+/*_Resume.docx
+
+# Python bytecode, test output, and build artifacts
 __pycache__/
+*.py[cod]
 .pytest_cache/
-data/resume.*
-data/processed/resumes/
-data/naukri_browser_profile/
-data/profile_resume_upload.json
-data/processed/profile_update_proposal.json
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/

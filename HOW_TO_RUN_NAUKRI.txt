@@ -1,0 +1,99 @@
+NAUKRI RESUME AND PROFILE GUIDE
+===============================
+
+From the project directory in PowerShell:
+
+   .venv\Scripts\python.exe main.py --search-naukri
+
+This searches Naukri using the configured roles, locations, posting-age
+window, and resume-based matching, then adds suitable listings to the shared
+local review queue. To review jobs interactively, run the command without
+--headless-run. Instahyre can be searched separately with
+--search-instahyre. Job searching on the other configured platforms is not
+implemented yet. This explicit search command does not upload resumes or
+update profile fields.
+
+   .venv\Scripts\python.exe main.py --setup-naukri-session
+
+Sign in yourself in the browser and press Enter in PowerShell. The saved
+session is in data\naukri_browser_profile; keep that directory private.
+
+To upload a resume and update resume-supported profile fields without
+starting the job search, run:
+
+   .venv\Scripts\python.exe main.py --update-naukri-profile --allow-resume-upload
+
+The command opens a file picker. Select an actual text-based PDF exported
+from your editor; a DOCX or text file renamed to .pdf is not a PDF. The
+selected file is used for parsing and upload for this run, without changing
+the configured resume path.
+
+The command uploads a changed resume and updates the sections selected in
+`naukri_profile.profile_update_sections` in config\job_preferences.yaml. The
+command displays a proposal and changes those fields only after you type
+`APPLY`. The current configuration selects the headline, key skills, and
+employment. Projects are not selected. Profile-field updates are tracked in
+data\naukri_profile_update.json after approval. To force a fresh profile-field
+check on every enabled platform, including Naukri, run:
+
+   .venv\Scripts\python.exe main.py --update-all-profiles --allow-resume-upload
+
+The all-platform command opens one PDF picker and reuses the selected resume
+for every enabled platform.
+
+The updater preserves existing key skills and work-history entries. It does
+not delete and re-add skills. A proposed skill is saved only when Naukri
+offers and accepts an exact match; if suggestions are missing or the form
+rejects a skill, the command reports the remaining skills instead of claiming
+the profile is up to date. Check Naukri's skill editor and add unsupported
+skills manually if needed.
+
+Employment entries already present with a matching title, company, and start
+date are not duplicated. A new entry is added only when the resume proposal
+contains the fields required by Naukri, including role-specific skills,
+employment type, and complete dates. A new current role is left unchanged
+because Naukri requires a notice period that is not extracted from the
+resume. Existing matching experience can therefore remain unchanged while
+the key-skills section is updated.
+
+The current Naukri updater does not edit the About/profile-summary section.
+Review the headline, skills, and employment history on Naukri after the
+command.
+
+The normal command `python main.py` does not upload resumes unless you add
+`--allow-resume-upload`. Profile-field edits still require confirmation.
+It then continues with the Naukri job search. The daily
+job-search scheduler command is:
+
+   .venv\Scripts\python.exe main.py --schedule
+
+To update Naukri and every other enabled platform once without starting the
+job search, run:
+
+   .venv\Scripts\python.exe main.py --update-all-profiles --allow-resume-upload
+
+The `--update-all-profiles --allow-resume-upload` command is interactive and
+asks you to type `APPLY` for supported field edits; do not schedule it
+unattended. For daily
+headline/About proposals, use the Task Scheduler steps in
+HOW_TO_RUN_PROFILE_TEXT.txt. Those files are proposals and are not posted
+automatically.
+
+If the site form changes, the AI cannot extract valid data, or Naukri asks for
+verification, the command reports the failure and does not mark the profile
+update complete. Existing projects are not overwritten if that section is
+enabled. Check your profile before retrying. Run --prepare-profile-update for
+a proposal without making profile changes. See HOW_TO_RUN.txt for job-search
+guidance.
+
+The app does not bypass login, CAPTCHA, OTP, or other security checks and
+cannot guarantee interviews or shortlisting.
+
+To generate a daily headline/About proposal using a custom prompt, see
+HOW_TO_RUN_PROFILE_TEXT.txt. Generated text is not posted automatically.
+After reviewing the latest proposal, apply its headline only with:
+
+   .venv\Scripts\python.exe main.py --apply-profile-text naukri
+
+Type APPLY at the confirmation prompt. This command does not edit the About
+section; copy approved About text manually.

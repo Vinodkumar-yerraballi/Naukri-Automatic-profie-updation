@@ -1,73 +1,49 @@
+from src.matching import job_scorer
 from src.matching.job_evaluator import JobEvaluator
 
 
-candidate_skills = [
-    "Python",
-    "SQL",
-    "Power BI"
-]
-
-target_roles = [
-    "Data Analyst"
-]
-
-preferred_locations = [
-    "Remote"
-]
-
-preferred_work_modes = [
-    "Remote"
-]
+class _ConfigManagerStub:
+    def get_score_weights(self):
+        return {
+            "role_weight": 25,
+            "skill_weight": 30,
+            "experience_weight": 20,
+            "location_weight": 10,
+            "education_weight": 5,
+            "freshness_weight": 5,
+            "salary_weight": 5,
+        }
 
 
-evaluator = JobEvaluator(
-    candidate_skills=candidate_skills,
-    target_roles=target_roles,
-    preferred_locations=preferred_locations,
-    preferred_work_modes=preferred_work_modes,
-    candidate_min_experience=0,
-    candidate_max_experience=2
-)
+def test_evaluator_uses_neutral_skill_score_when_job_has_no_skills(
+    monkeypatch,
+):
+    monkeypatch.setattr(job_scorer, "ConfigManager", _ConfigManagerStub)
+    evaluator = JobEvaluator(
+        candidate_skills=["Python", "SQL", "Power BI"],
+        target_roles=["Data Analyst"],
+        preferred_locations=["Remote"],
+        preferred_work_modes=["Remote"],
+        candidate_min_experience=0,
+        candidate_max_experience=2,
+    )
 
+    result = evaluator.evaluate({
+        "title": "Data Analyst",
+        "location": "Remote",
+        "experience": "0-2 years",
+        "skills": [],
+    })
 
-job = {
-    "title": "Data Analyst",
-    "location": "Remote",
-    "experience": "0-2 years",
-    "skills": []
-}
-
-
-result = evaluator.evaluate(job)
-
-
-print("\n========== EMPTY SKILL EVALUATION TEST ==========")
-
-print("\nJob:")
-print(job)
-
-print("\nMatched skills:")
-print(result["skill_match"]["matched_skills"])
-
-print("\nMissing skills:")
-print(result["skill_match"]["missing_skills"])
-
-print("\nSkill match percentage:")
-print(result["skill_match"]["match_percentage"])
-
-print("\nRole match:")
-print(result["role_match"])
-
-print("\nExperience match:")
-print(result["experience_match"])
-
-print("\nLocation match:")
-print(result["location_match"])
-
-print("\nFinal score:")
-print(result["final_score"])
-
-print("\nScore category:")
-print(result["score_category"])
-
-print("\n========== TEST COMPLETED ==========")
+    assert result["skill_match"]["match_percentage"] is None
+    assert result["skill_match"]["matched_skills"] == []
+    assert result["skill_match"]["missing_skills"] == []
+    assert {
+        "factor": "Skills",
+        "score": 50,
+        "weight": 30,
+    } in result["score_breakdown"]
+    assert any(
+        "neutral 50% skills component" in reason
+        for reason in result["matching_reasons"]
+    )

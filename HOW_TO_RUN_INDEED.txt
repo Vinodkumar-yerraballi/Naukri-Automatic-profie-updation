@@ -1,0 +1,31 @@
+INDEED RESUME GUIDE
+===================
+
+From the project directory in PowerShell, create a local Indeed session:
+
+   .venv\Scripts\python.exe main.py --setup-indeed-session
+
+Sign in yourself in the opened browser, complete any checks, and press Enter
+in PowerShell. The local browser profile is saved in
+data\indeed_browser_profile. Keep it private.
+
+Replace data\resume.pdf with your updated text-based PDF. To upload it to
+Indeed, explicitly opt in:
+
+   .venv\Scripts\python.exe main.py --update-indeed-profile --allow-resume-upload
+
+The app attempts an upload only when the resume has changed since the last
+confirmed Indeed upload. Resume uploads are disabled by default. Its state is tracked in
+data\indeed_resume_upload.json. Indeed may redirect to a region-specific page
+or change its profile interface. Check your Indeed profile after each attempt.
+If the app cannot confirm success, verify the profile before retrying.
+
+Indeed login and verification checks must be completed by you. This feature
+uploads the resume only; skills, work experience, and projects are not
+automatically filled on Indeed. The job search runs on Naukri, not Indeed.
+This tool does not apply to jobs on Indeed and cannot guarantee interviews or
+shortlisting.
+
+To generate a reviewable Indeed headline/About proposal using a custom
+prompt, see HOW_TO_RUN_PROFILE_TEXT.txt. Indeed profile text must be copied
+manually; the proposal command does not edit Indeed.

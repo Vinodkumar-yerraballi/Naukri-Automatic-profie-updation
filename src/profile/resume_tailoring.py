@@ -6,6 +6,7 @@ import re
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from docx import Document
@@ -18,7 +19,11 @@ class ResumeTailoringService:
     """Create factual, job-specific resume drafts using a configured AI."""
 
     ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
+    GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
     API_VERSION = "2023-06-01"
+    REQUEST_TIMEOUT_SECONDS = 60
+    OLLAMA_REQUEST_TIMEOUT_SECONDS = 180
+    MAX_REQUEST_ATTEMPTS = 2
 
     def __init__(
         self,
@@ -29,15 +34,16 @@ class ResumeTailoringService:
         provider: str = "ollama",
         base_url: str = "http://localhost:11434",
         fallback_provider: str | None = None,
-        fallback_model: str = "qwen3:8b",
+        fallback_model: str = "qwen3:1.7b",
         fallback_base_url: str = "http://localhost:11434",
     ):
         self.provider = provider.lower()
-        if self.provider not in {"anthropic", "ollama", "gemini"}:
+        if self.provider not in {"anthropic", "ollama", "gemini", "groq"}:
             raise ValueError(
-                "Resume provider must be 'anthropic', 'gemini', or 'ollama'."
+                "Resume provider must be 'anthropic', 'gemini', 'groq', "
+                "or 'ollama'."
             )
-        if self.provider in {"anthropic", "gemini"} and not api_key:
+        if self.provider in {"anthropic", "gemini", "groq"} and not api_key:
             raise ValueError(f"An {self.provider.title()} API key is required.")
         self.resume_path = Path(resume_path)
         self.output_directory = Path(output_directory)
@@ -63,6 +69,35 @@ class ResumeTailoringService:
             return None
         load_dotenv(dotenv_path=Path.cwd() / ".env", override=False)
         provider = config.get("provider", "ollama").lower()
+        allow_cloud_data_sharing = (
+            config.get("allow_cloud_data_sharing") is True
+        )
+        if (
+            provider in {"anthropic", "gemini", "groq"}
+            and not allow_cloud_data_sharing
+        ):
+            raise RuntimeError(
+                f"{provider.title()} resume tailoring sends resume text and "
+                "job descriptions to a cloud provider. Set "
+                "resume_tailoring.allow_cloud_data_sharing to true only after "
+                "reviewing the provider's data-use terms."
+            )
+        base_url = os.environ.get(
+            "OLLAMA_BASE_URL",
+            config.get("base_url", "http://localhost:11434"),
+        )
+        if (
+            provider == "ollama"
+            and urlparse(base_url).hostname
+            not in {"localhost", "127.0.0.1", "::1"}
+            and not allow_cloud_data_sharing
+        ):
+            raise RuntimeError(
+                "The configured Ollama endpoint is not local and would "
+                "receive resume text and job descriptions. Set "
+                "resume_tailoring.allow_cloud_data_sharing to true only "
+                "after reviewing the endpoint's data-use terms."
+            )
         api_key = None
         if provider == "anthropic":
             api_key = os.environ.get("ANTHROPIC_API_KEY")
@@ -76,11 +111,30 @@ class ResumeTailoringService:
                 raise RuntimeError(
                     "Gemini is selected, but GEMINI_API_KEY is not set."
                 )
+        elif provider == "groq":
+            api_key = os.environ.get("GROQ_API_KEY")
+            if not api_key:
+                raise RuntimeError(
+                    "Groq is selected, but GROQ_API_KEY is not set."
+                )
         elif provider != "ollama":
             raise ValueError(
-                "Resume provider must be 'anthropic', 'gemini', or 'ollama'."
+                "Resume provider must be 'anthropic', 'gemini', 'groq', "
+                "or 'ollama'."
             )
 
+        model_environment_names = {
+            "anthropic": "ANTHROPIC_MODEL",
+            "gemini": "GEMINI_MODEL",
+            "groq": "GROQ_MODEL",
+            "ollama": "OLLAMA_MODEL",
+        }
+        default_models = {
+            "anthropic": "claude-sonnet-4-5",
+            "gemini": "gemini-3.8-flash",
+            "groq": "openai/gpt-oss-120b",
+            "ollama": "qwen3:8b",
+        }
         return cls(
             resume_path=config.get("resume_path", "data/resume.pdf"),
             output_directory=config.get(
@@ -88,27 +142,15 @@ class ResumeTailoringService:
             ),
             api_key=api_key,
             model=os.environ.get(
-                {
-                    "anthropic": "ANTHROPIC_MODEL",
-                    "gemini": "GEMINI_MODEL",
-                    "ollama": "OLLAMA_MODEL",
-                }[provider],
-                config.get(
-                    "model",
-                    "claude-sonnet-4-5"
-                    if provider == "anthropic"
-                    else "gemini-3.8-flash"
-                    if provider == "gemini"
-                    else "qwen3:8b",
-                ),
+                model_environment_names[provider],
+                config.get("model", default_models[provider]),
             ),
             provider=provider,
-            base_url=os.environ.get(
-                "OLLAMA_BASE_URL", config.get("base_url", "http://localhost:11434")
-            ),
+            base_url=base_url,
             fallback_provider=config.get("fallback_provider"),
             fallback_model=os.environ.get(
-                "OLLAMA_MODEL", config.get("fallback_model", "qwen3:8b")
+                "OLLAMA_FALLBACK_MODEL",
+                config.get("fallback_model", "qwen3:1.7b"),
             ),
             fallback_base_url=os.environ.get(
                 "OLLAMA_BASE_URL",
@@ -124,35 +166,50 @@ class ResumeTailoringService:
             raise ValueError("Cannot tailor a resume without a job description.")
 
         prompt = self._build_prompt(job, description)
+        tailored_text = self.complete_prompt(prompt)
+        if not tailored_text.strip():
+            raise RuntimeError("The configured AI provider returned an empty resume draft.")
+
+        output_path = self._output_path(job)
+        self._write_text(output_path.with_suffix(".txt"), job, tailored_text.strip())
+        self._write_docx(output_path, job, tailored_text.strip())
+        return output_path
+
+    def complete_prompt(
+        self,
+        prompt: str,
+        response_format: str | None = None,
+    ) -> str:
+        """Complete a prompt with the primary provider and configured fallback."""
+        if response_format not in {None, "json"}:
+            raise ValueError("The response format must be 'json' or None.")
         try:
-            tailored_text = self._request_completion(prompt)
+            if response_format is None:
+                return self._request_completion(prompt)
+            return self._request_completion(prompt, response_format)
         except RuntimeError as primary_error:
             if not self.fallback_service:
                 raise
             logging.warning(
-                "%s resume generation failed; trying local %s fallback: %s",
+                "%s request failed; trying %s fallback: %s",
                 self.provider,
                 self.fallback_service.provider,
                 primary_error,
             )
             try:
-                tailored_text = self.fallback_service._request_completion(
-                    prompt
+                if response_format is None:
+                    return self.fallback_service._request_completion(prompt)
+                return self.fallback_service._request_completion(
+                    prompt,
+                    response_format,
                 )
             except RuntimeError as fallback_error:
                 raise RuntimeError(
                     f"Both {self.provider} and "
-                    f"{self.fallback_service.provider} resume generation "
-                    "failed. "
+                    f"{self.fallback_service.provider} requests failed. "
                     f"Primary error: {primary_error}; "
                     f"fallback error: {fallback_error}"
                 ) from fallback_error
-        if not tailored_text.strip():
-            raise RuntimeError("The configured AI provider returned an empty resume draft.")
-
-        output_path = self._output_path(job)
-        self._write_docx(output_path, job, tailored_text.strip())
-        return output_path
 
     def _build_prompt(self, job: dict, description: str) -> str:
         return (
@@ -174,14 +231,22 @@ class ResumeTailoringService:
             f"{description}"
         )
 
-    def _request_completion(self, prompt: str) -> str:
+    def _request_completion(
+        self,
+        prompt: str,
+        response_format: str | None = None,
+    ) -> str:
         if self.provider == "ollama":
             url = f"{self.base_url}/api/chat"
             headers = {"content-type": "application/json"}
             payload = {
                 "model": self.model,
                 "stream": False,
-                "options": {"temperature": 0.2},
+                "think": False,
+                "options": {
+                    "temperature": 0.2,
+                    "num_predict": 2048,
+                },
                 "messages": [
                     {
                         "role": "system",
@@ -193,6 +258,8 @@ class ResumeTailoringService:
                     {"role": "user", "content": prompt},
                 ],
             }
+            if response_format == "json":
+                payload["format"] = "json"
         elif self.provider == "anthropic":
             url = self.ANTHROPIC_API_URL
             headers = {
@@ -209,6 +276,29 @@ class ResumeTailoringService:
                 ),
                 "messages": [{"role": "user", "content": prompt}],
             }
+        elif self.provider == "groq":
+            url = self.GROQ_API_URL
+            headers = {
+                "authorization": f"Bearer {self.api_key or ''}",
+                "content-type": "application/json",
+            }
+            payload = {
+                "model": self.model,
+                "max_tokens": 4096,
+                "temperature": 0.2,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You edit resumes faithfully. Never add or infer "
+                            "candidate facts that are not in the source resume."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+            }
+            if response_format == "json":
+                payload["response_format"] = {"type": "json_object"}
         else:
             url = (
                 "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -218,6 +308,9 @@ class ResumeTailoringService:
                 "x-goog-api-key": self.api_key or "",
                 "content-type": "application/json",
             }
+            generation_config = {"temperature": 0.2}
+            if response_format == "json":
+                generation_config["responseMimeType"] = "application/json"
             payload = {
                 "system_instruction": {
                     "parts": [
@@ -233,7 +326,7 @@ class ResumeTailoringService:
                 "contents": [
                     {"role": "user", "parts": [{"text": prompt}]}
                 ],
-                "generationConfig": {"temperature": 0.2},
+                "generationConfig": generation_config,
             }
 
         request = Request(
@@ -242,36 +335,71 @@ class ResumeTailoringService:
             headers=headers,
             method="POST",
         )
+        request_timeout = (
+            self.OLLAMA_REQUEST_TIMEOUT_SECONDS
+            if self.provider == "ollama"
+            else self.REQUEST_TIMEOUT_SECONDS
+        )
+        max_attempts = (
+            1 if self.provider == "ollama" else self.MAX_REQUEST_ATTEMPTS
+        )
 
         try:
-            for attempt in range(3):
+            for attempt in range(max_attempts):
                 try:
-                    with urlopen(request, timeout=180) as response:
+                    print(
+                        f"{self.provider.title()} request attempt "
+                        f"{attempt + 1}/{max_attempts}; "
+                        f"timeout {request_timeout}s."
+                    )
+                    with urlopen(
+                        request,
+                        timeout=request_timeout,
+                    ) as response:
                         result = json.loads(response.read().decode("utf-8"))
                     break
                 except TimeoutError as error:
-                    if attempt < 2:
+                    if attempt + 1 < max_attempts:
                         time.sleep(2**attempt)
                         continue
                     raise RuntimeError(
-                        f"{self.provider} request timed out after three "
-                        "attempts. Check your connection and try again."
+                        f"{self.provider} request timed out after "
+                        f"{max_attempts} attempt(s) "
+                        f"({request_timeout}s). Check your connection and "
+                        "try again."
                     ) from error
                 except HTTPError as error:
-                    if error.code in {500, 502, 503, 504} and attempt < 2:
+                    if (
+                        error.code in {500, 502, 503, 504}
+                        and attempt + 1 < max_attempts
+                    ):
                         time.sleep(2**attempt)
                         continue
+                    detail = self._provider_error_detail(error)
+                    detail_message = (
+                        f" Provider detail: {detail}" if detail else ""
+                    )
                     raise RuntimeError(
                         f"{self.provider} request failed with HTTP "
                         f"{error.code}. Check the provider, model availability, "
                         "API key, and quota."
+                        f"{detail_message}"
                     ) from error
                 except URLError as error:
-                    if isinstance(error.reason, TimeoutError) and attempt < 2:
+                    if (
+                        isinstance(error.reason, TimeoutError)
+                        and attempt + 1 < max_attempts
+                    ):
                         time.sleep(2**attempt)
                         continue
                     raise
         except URLError as error:
+            if isinstance(error.reason, TimeoutError):
+                raise RuntimeError(
+                    f"{self.provider} request timed out after "
+                    f"{request_timeout} seconds. Check your "
+                    "connection and try again."
+                ) from error
             raise RuntimeError(
                 f"Could not reach {self.provider}: {error.reason}. "
                 "Check your network connection and provider configuration."
@@ -283,6 +411,21 @@ class ResumeTailoringService:
 
         if self.provider == "ollama":
             message = result.get("message")
+            text = (
+                message.get("content", "")
+                if isinstance(message, dict)
+                else ""
+            )
+        elif self.provider == "groq":
+            choices = result.get("choices")
+            first_choice = (
+                choices[0]
+                if isinstance(choices, list)
+                and choices
+                and isinstance(choices[0], dict)
+                else {}
+            )
+            message = first_choice.get("message")
             text = (
                 message.get("content", "")
                 if isinstance(message, dict)
@@ -322,6 +465,37 @@ class ResumeTailoringService:
             )
         return text
 
+    def _provider_error_detail(self, error: HTTPError) -> str:
+        try:
+            response_body = error.read().decode("utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            return ""
+        if not response_body:
+            return ""
+
+        try:
+            payload = json.loads(response_body)
+        except json.JSONDecodeError:
+            detail = response_body
+        else:
+            if isinstance(payload, dict):
+                provider_error = payload.get("error")
+                if isinstance(provider_error, dict):
+                    detail = provider_error.get("message", "")
+                elif isinstance(provider_error, str):
+                    detail = provider_error
+                else:
+                    detail = payload.get("message", "")
+            else:
+                detail = ""
+        if not isinstance(detail, str):
+            return ""
+
+        detail = " ".join(detail.split())
+        if self.api_key:
+            detail = detail.replace(self.api_key, "[redacted]")
+        return detail[:400]
+
     def _output_path(self, job: dict) -> Path:
         label = " ".join(
             str(job.get(key) or "")
@@ -360,3 +534,15 @@ class ResumeTailoringService:
             else:
                 document.add_paragraph(stripped)
         document.save(path)
+
+    @staticmethod
+    def _write_text(path: Path, job: dict, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        title = job.get("title", "Tailored Resume")
+        company = job.get("company", "Company")
+        content = (
+            "AI-assisted draft. Review all facts and wording before using.\n"
+            f"{title} - {company}\n\n"
+            f"{text.rstrip()}\n"
+        )
+        path.write_text(content, encoding="utf-8")

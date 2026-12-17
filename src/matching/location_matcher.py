@@ -1,4 +1,34 @@
+import re
+
+
 class LocationMatcher:
+
+    INDIA_LOCATION_TERMS = (
+        "india",
+        "bengaluru",
+        "bangalore",
+        "hyderabad",
+        "chennai",
+        "madras",
+        "mumbai",
+        "pune",
+        "gurugram",
+        "gurgaon",
+        "new delhi",
+        "noida",
+        "kolkata",
+        "ahmedabad",
+        "jaipur",
+        "kochi",
+        "kerala",
+        "karnataka",
+        "telangana",
+        "tamil nadu",
+        "maharashtra",
+        "gujarat",
+        "uttar pradesh",
+        "andhra pradesh",
+    )
 
     LOCATION_ALIASES = {
         "bangalore": [
@@ -53,6 +83,16 @@ class LocationMatcher:
         )
 
         return result["match"]
+
+    @classmethod
+    def is_india_location(cls, job_location: str) -> bool:
+        """Return whether a published location identifies India."""
+        text = str(job_location or "").strip().casefold()
+        return bool(
+            re.search(r"\bindia\b", text)
+            or re.search(r"(^|[\s,])in($|[\s,])", text)
+            or any(term in text for term in cls.INDIA_LOCATION_TERMS[1:])
+        )
 
     def get_match_result(
         self,

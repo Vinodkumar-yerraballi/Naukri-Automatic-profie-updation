@@ -1,12 +1,12 @@
-NAUKRI PROFILE AND JOB PIPELINE - QUICK COMMAND GUIDE
-====================================================
+JOB PIPELINE AND RESUME UPDATES - QUICK COMMAND GUIDE
+=====================================================
 
 Open PowerShell and move to the project folder:
 
    cd "C:\Users\vinod\OneDrive\Desktop\Naukri-Automatic-profie-updation"
 
 Use the commands below from this folder. The project virtual environment is
-named "venv".
+named ".venv".
 
 
 COMMANDS YOU WILL USE
@@ -15,72 +15,200 @@ COMMANDS YOU WILL USE
 1. Save or refresh your local Naukri sign-in session (run once, or if login
    has expired):
 
-   venv\Scripts\python.exe main.py --setup-naukri-session
+   .venv\Scripts\python.exe main.py --setup-naukri-session
 
    Sign in yourself in the browser window, complete any verification, return
    to PowerShell, and press Enter. Never put your Naukri password in a file.
 
-2. Create a profile-field proposal from your current source resume:
+2. Save or refresh separate local sessions for each platform:
 
-   venv\Scripts\python.exe main.py --prepare-profile-update
+   .venv\Scripts\python.exe main.py --setup-foundit-session
+   .venv\Scripts\python.exe main.py --setup-indeed-session
+   .venv\Scripts\python.exe main.py --setup-shine-session
+   .venv\Scripts\python.exe main.py --setup-hirist-session
+   .venv\Scripts\python.exe main.py --setup-wellfound-session
+
+   Sign in yourself in each browser window and press Enter. Never put account
+   passwords in a file. The browser profiles are stored under data\.
+
+3. Create a profile-field proposal from your current source resume:
+
+   .venv\Scripts\python.exe main.py --prepare-profile-update
 
    The proposal is saved at:
 
    data\processed\profile_update_proposal.json
 
-3. Run one job search now, attempt to upload a changed source resume, and
-   review pending jobs interactively:
+4. Run one job search now and review pending jobs interactively:
 
-   venv\Scripts\python.exe main.py
+   .venv\Scripts\python.exe main.py
+
+   Resume uploads are disabled by default, even when enabled in local
+   configuration. To explicitly permit uploads during this interactive run,
+   add `--allow-resume-upload` after checking the resume and destination
+   accounts.
 
    Keep the PowerShell window open and available for input. If
    application.auto_apply is true, approving a job with A can trigger a
    supported one-step Apply action on Naukri. Review the job and resume
    carefully before approving.
 
-4. Start the daily job/resume pipeline:
+   To search Naukri explicitly:
 
-   venv\Scripts\python.exe main.py --schedule
+   .venv\Scripts\python.exe main.py --search-naukri
 
-   The configured schedule is 09:30 Asia/Kolkata. Keep the laptop on, awake,
+   To search Instahyre separately:
+
+   .venv\Scripts\python.exe main.py --search-instahyre
+
+   To search Shine separately:
+
+   .venv\Scripts\python.exe main.py --search-shine
+
+   To search Foundit separately:
+
+   .venv\Scripts\python.exe main.py --search-foundit
+
+   To add a LinkedIn job to the scored job queue and Excel tracker, run:
+
+   .venv\Scripts\python.exe main.py --import-linkedin-job
+
+   Copy the job URL and full description from LinkedIn into the prompts.
+   The command creates hiring-manager and referral message drafts for you to
+   review in data\processed\linkedin_outreach. It does not send messages,
+   submit applications, or edit your LinkedIn profile.
+
+   Database-backed search commands refresh the combined tracker after a
+   successful run. You can also refresh it manually:
+
+   .venv\Scripts\python.exe main.py --export-jobs-excel
+
+   The workbook includes platform, date found, application date, a full job
+   description sheet, and editable columns for your own status, manager,
+   referral, follow-up date, and notes. These manual tracking values are
+   preserved when you refresh the workbook.
+
+   To search public company careers pages:
+
+   1. Add each company name and public careers-page URL to
+      config\company_careers.json.
+   2. Run:
+
+      .venv\Scripts\python.exe main.py --search-company-careers
+
+   The command uses the candidate profile and the existing job evaluator.
+   It saves all extracted jobs, jobs scoring strictly above 70%, a
+   company summary, and matching/missing skills to
+   data\reports\company_careers_jobs.xlsx. The threshold, page/job limits,
+   request delay, and report path are configurable in the JSON file.
+   The scraper respects robots.txt and only reads public pages; it does not
+   sign in, bypass CAPTCHA, submit applications, or add jobs to the
+   application review queue. It extracts schema.org JobPosting data and
+   recognizable job links; JavaScript-only pages may need a site-specific
+   adapter. Replace the empty companies array in the sample configuration
+   with the URLs you want to search.
+
+   Shine results are scored against your resume. Listings with unknown/old
+   posting ages or without a full job description are skipped. The default
+   draft threshold is a 75% job-to-resume match, configurable in
+   config\job_preferences.yaml. No applications are submitted.
+
+   Job-search adapters currently exist for Naukri, Instahyre, Foundit, and
+   Shine. LinkedIn jobs can be imported from a copied listing. Indeed, Hirist,
+   and Wellfound do not yet have verified job-search adapters.
+
+   To update an individual platform without starting the Naukri job search:
+
+   .venv\Scripts\python.exe main.py --update-foundit-profile --allow-resume-upload
+   .venv\Scripts\python.exe main.py --update-indeed-profile --allow-resume-upload
+   .venv\Scripts\python.exe main.py --update-shine-profile --allow-resume-upload
+   .venv\Scripts\python.exe main.py --update-hirist-profile --allow-resume-upload
+   .venv\Scripts\python.exe main.py --update-wellfound-profile --allow-resume-upload
+   .venv\Scripts\python.exe main.py --update-naukri-profile --allow-resume-upload
+
+   To update every enabled platform at once:
+
+   .venv\Scripts\python.exe main.py --update-all-profiles --allow-resume-upload
+
+   Each command opens a PDF picker. Select an actual text-based PDF; the
+   selected file is used for parsing and uploading for that run, without
+   changing the configured resume path. `--update-all-profiles` asks once and
+   uses that same resume on every enabled platform.
+
+   Indeed, Hirist, and Wellfound currently upload resumes only. Naukri and
+   Foundit update supported headline/skills/projects or skills/work-history/
+   projects; Shine updates summary, skills, and supported work details.
+   Profile fields not listed here are not automated.
+
+5. Start the daily job/resume pipeline:
+
+   .venv\Scripts\python.exe main.py --schedule
+
+   The configured schedule is 09:00 Asia/Kolkata. Keep the laptop on, awake,
    connected to the internet, and the PowerShell window open.
 
 
-UPDATE YOUR RESUME ON NAUKRI
-----------------------------
+UPDATE YOUR RESUME ON SUPPORTED PLATFORMS
+-----------------------------------------
 
 1. Update your master resume and export it as a text-based PDF.
 2. Replace this project file with the updated PDF:
 
    data\resume.pdf
 
-3. To have the app attempt the upload, run:
+3. Sign in to each platform once using the setup commands above. To have the
+   app attempt the changed-resume upload, run:
 
-   venv\Scripts\python.exe main.py
+   .venv\Scripts\python.exe main.py --allow-resume-upload
 
-   The normal run compares the PDF with the last confirmed upload and attempts
-   an upload only when it has changed. It requires the saved Naukri session.
-   Complete login or verification yourself if prompted, then check your
-   Naukri profile to confirm the resume was updated.
+   This interactive opt-in run compares the PDF with the last confirmed
+   upload and attempts an upload only when it has changed. It uses separate
+   browser sessions and state files for each enabled platform. If a site asks for
+   login/verification or does not confirm the upload, check that profile
+   manually before retrying. The profile-proposal command does not upload the
+   PDF or change profile fields.
 
-You can also upload the PDF yourself on Naukri. The profile-proposal command
-does not upload the PDF.
 
+UPDATE PROFILE FIELDS
+---------------------
 
-UPDATE YOUR NAUKRI PROFILE FIELDS
----------------------------------
+The normal and scheduled runs do not upload resumes by default. The explicit
+`--update-<platform>-profile` commands require `--allow-resume-upload`, display
+the proposal, and apply supported fields only after you type `APPLY`. Existing
+records are preserved; no project or work-history record is deleted. Naukri
+supports headline, key skills, and adding missing projects.
+Foundit supports skills, work experience, and adding missing projects.
+Shine supports summary, skills, and selected work details. Indeed, Hirist, and
+Wellfound currently upload the resume only.
 
-The app does not automatically edit the Naukri headline, desired job title,
-summary, skills, employment, education, projects, or certifications.
+Use --prepare-profile-update to create a Naukri JSON proposal for manual
+review without opening the profile editor. Open
+data\processed\profile_update_proposal.json and check every detail against
+your real experience.
 
-1. Generate a proposal using the command above.
-2. Open data\processed\profile_update_proposal.json and check every detail
-   against your real experience and resume.
-3. Sign in to Naukri and open your profile's edit page.
-4. Copy only accurate details into the matching Naukri fields and save them
-   yourself. For example, set your desired job title to Data Scientist if
-   that is the role you want. The proposal may suggest a separate headline.
-5. Review the profile after saving.
+To configure and generate daily headline/About text proposals, edit the
+per-platform headline_prompt and about_prompt values under
+profile_text_updates.platforms in config\job_preferences.yaml. Use the same
+AI provider and API key configured for resume tailoring, then run one platform
+at a time or all enabled platforms:
+
+   .venv\Scripts\python.exe main.py --generate-profile-text naukri
+   .venv\Scripts\python.exe main.py --generate-profile-text foundit
+   .venv\Scripts\python.exe main.py --generate-profile-text indeed
+   .venv\Scripts\python.exe main.py --generate-profile-text instahyre
+   .venv\Scripts\python.exe main.py --generate-profile-text shine
+   .venv\Scripts\python.exe main.py --generate-profile-text hirist
+   .venv\Scripts\python.exe main.py --generate-profile-text wellfound
+   .venv\Scripts\python.exe main.py --generate-profile-text linkedin
+   .venv\Scripts\python.exe main.py --generate-profile-text all
+
+Review the dated JSON under data\processed\profile_text and copy approved
+text to your profile yourself. The generator saves used headlines in
+data\profile_text_history.json, avoids generating a second proposal on the
+same date, and rejects repeated headlines. It does not publish profile
+changes. LinkedIn profile-field edits remain manual. See
+HOW_TO_RUN_PROFILE_TEXT.txt for Windows daily-task setup and platform
+limitations.
 
 To change the roles and skills used by this project's job matching, edit:
 
@@ -98,7 +226,10 @@ The configured job search covers Data Analyst, Data Scientist, Business
 Intelligence, reporting, and related machine-learning roles. It prioritizes
 searching every configured role each run, rotates locations when the daily
 search limit is reached, and passes the configured experience and posting-age
-filters to Naukri (currently 0-2 years and posted within 24 hours).
+filters to Naukri (currently 0-2 years and posted within 24 hours). It
+processes up to 20 listings per run. Edit job_search.max_jobs_per_run,
+posted_within_hours, and max_searches_per_run in
+config\job_preferences.yaml to change these limits.
 
 
 REVIEW AND APPLY FOR JOBS
@@ -113,7 +244,7 @@ The application settings are in config\job_preferences.yaml:
 
 With auto_apply set to true, the interactive command is:
 
-   venv\Scripts\python.exe main.py
+   .venv\Scripts\python.exe main.py
 
 For each pending job, inspect the job details and draft, then choose:
 
@@ -128,17 +259,17 @@ It stops rather than automating multi-step forms, external application sites,
 or uncertain page states. It does not bypass login, CAPTCHA, OTP, or other
 verification.
 
-The tailored DOCX draft is saved locally under data\processed\resumes; it is
-not automatically attached to the Naukri application. Naukri uses the resume
-already on your profile. Check Naukri after each attempt. If the app reports
+The tailored DOCX and plain-text drafts are saved locally under
+data\processed\resumes; they are not automatically attached to the Naukri
+application. Naukri uses the resume already on your profile. Check Naukri
+after each attempt. If the app reports
 an unconfirmed result, verify the application on Naukri before trying again.
 The configured daily limit counts confirmed and uncertain attempts.
 
-IMPORTANT: --schedule runs the pipeline without an interactive review prompt.
-It searches and can attempt a changed-resume upload, but does not run the
-approval queue and does not submit applications. For applications that need
-your approval, use "python main.py" in an interactive PowerShell window and
-approve each job yourself.
+IMPORTANT: --schedule runs without an interactive review prompt and never
+uploads resumes. The `--allow-resume-upload` flag is rejected for scheduled
+and headless runs. For any resume upload, use an interactive command with the
+flag and verify the destination account afterward.
 
 
 ABOUT MATCH AND ATS SCORES
@@ -146,9 +277,10 @@ ABOUT MATCH AND ATS SCORES
 
 The configured matching.minimum_score is this project's job-relevance score.
 It is not an ATS score. Different employers and applicant systems use
-different criteria, so the project cannot guarantee a 90% ATS score, an
-interview, or a job offer. Keep all resume and profile details truthful and
-review AI-generated content before using it.
+different criteria, so the project cannot guarantee or manufacture a 75-95%
+ATS score, an interview, or a job offer. The configured 75 threshold selects
+jobs by relevance. Keep all resume and profile details truthful and review
+both generated draft formats before using them.
 
 
 PRIVACY

@@ -17,12 +17,17 @@ class FakeAIService:
         self.prompt = prompt
         return self.response
 
+    def complete_prompt(self, prompt, response_format=None):
+        assert response_format == "json"
+        return self._request_completion(prompt)
+
 
 def valid_profile():
     return {
         "headline": "Data Analyst skilled in Python and SQL",
         "summary": "Applied mathematics graduate with data analysis skills.",
         "skills": ["Python", "SQL"],
+        "total_experience": None,
         "employment": [],
         "education": [
             {
@@ -48,7 +53,28 @@ def test_create_proposal_limits_prompt_and_marks_review_required():
     assert proposal["unmatched_existing_records"] == "preserve"
     assert proposal["sections"] == ["education", "headline"]
     assert "phone numbers" in ai_service.prompt
+    assert '"total_experience"' not in ai_service.prompt
     assert '"headline"' in ai_service.prompt
+
+
+def test_create_profile_proposal_can_be_marked_for_automatic_update():
+    proposal_builder = ResumeProfileProposal(
+        FakeAIService(json.dumps(valid_profile()))
+    )
+
+    proposal = proposal_builder.create(
+        ["skills", "employment", "projects"],
+        review_required=False,
+    )
+
+    assert proposal["review_required"] is False
+    assert '"headline"' not in proposal_builder.ai_service.prompt
+    assert '"skills"' in proposal_builder.ai_service.prompt
+    assert '"employment"' in proposal_builder.ai_service.prompt
+    assert "skills explicitly associated with this employment entry" in (
+        proposal_builder.ai_service.prompt
+    )
+    assert '"projects"' in proposal_builder.ai_service.prompt
 
 
 def test_create_proposal_rejects_unknown_section():
@@ -68,12 +94,52 @@ def test_parse_response_rejects_unexpected_fields():
         ResumeProfileProposal._parse_response(json.dumps(data))
 
 
+def test_create_accepts_omitted_unrequested_sections():
+    data = {
+        "headline": "Data Analyst skilled in Python and SQL",
+        "skills": ["Python", "SQL"],
+        "projects": [],
+    }
+    proposal_builder = ResumeProfileProposal(
+        FakeAIService(json.dumps(data))
+    )
+
+    proposal = proposal_builder.create(["headline", "skills", "projects"])
+
+    assert proposal["data"]["summary"] is None
+    assert proposal["data"]["employment"] == []
+    assert proposal["data"]["education"] == []
+    assert proposal["data"]["certifications"] == []
+
+
+def test_create_rejects_omitted_requested_section():
+    proposal_builder = ResumeProfileProposal(
+        FakeAIService(json.dumps({"headline": "Data Analyst"}))
+    )
+
+    with pytest.raises(ValueError, match="omitted requested sections: skills"):
+        proposal_builder.create(["headline", "skills"])
+
+
 def test_parse_response_accepts_json_code_fence():
     proposal = ResumeProfileProposal._parse_response(
         "```json\n" + json.dumps(valid_profile()) + "\n```"
     )
 
     assert proposal["skills"] == ["Python", "SQL"]
+
+
+def test_employment_skills_must_be_a_list_of_text():
+    data = valid_profile()
+    data["employment"] = [{"skills": ["Python"]}]
+
+    proposal = ResumeProfileProposal._parse_response(json.dumps(data))
+
+    assert proposal["employment"][0]["skills"] == ["Python"]
+
+    data["employment"][0]["skills"] = "Python"
+    with pytest.raises(ValueError, match="skills.*list of text"):
+        ResumeProfileProposal._parse_response(json.dumps(data))
 
 
 def test_save_writes_reviewable_proposal_atomically(tmp_path):
